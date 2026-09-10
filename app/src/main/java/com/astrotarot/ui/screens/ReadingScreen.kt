@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import com.astrotarot.ui.artNouveauBackground
 import com.astrotarot.ui.LocalSoundManager
@@ -65,6 +68,8 @@ import com.astrotarot.ui.Lore
 import com.astrotarot.ui.ASPECT_LORE
 import com.astrotarot.ui.PLANET_LORE
 import com.astrotarot.ui.markerLore
+import com.astrotarot.ui.influenceHeadline
+import com.astrotarot.ui.shareCard
 import com.astrotarot.engine.domain.model.Aspect
 import com.astrotarot.engine.domain.model.PlanetPosition
 import com.astrotarot.engine.domain.model.WeightedCard
@@ -147,6 +152,9 @@ fun ReadingScreen(
                         soundManager?.muted = !soundOn
                     },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
+                    modifier = Modifier.semantics {
+                        contentDescription = if (soundOn) "Mute sound" else "Unmute sound"
+                    },
                 ) {
                     Text(
                         text = "♪",
@@ -204,6 +212,15 @@ fun ReadingScreen(
         // ── Active Aspects ─────────────────────────────────────
         item {
             ExpandableSection(title = "ACTIVE ASPECTS  (${state.aspects.size})") {
+                if (state.aspects.isNotEmpty()) {
+                    Text(
+                        text = "tap a row to learn what it means",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DimIvory.copy(alpha = 0.55f),
+                        fontStyle = FontStyle.Italic,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
                 state.aspects.forEach { AspectRow(it) }
             }
             Spacer(Modifier.height(12.dp))
@@ -336,7 +353,7 @@ fun FlippingTarotCard(
         ) {
             if (rotation <= 90f) {
                 if (imageResId != 0) {
-                    CardImageFace(imageResId, weightedCard.reversed)
+                    CardImageFace(imageResId, weightedCard.card.name, weightedCard.reversed)
                 } else {
                     CardTextFace(weightedCard)
                 }
@@ -432,7 +449,7 @@ private fun Modifier.ornateFrame(accentColor: Color): Modifier = this
 // ── Card faces ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun CardImageFace(resId: Int, reversed: Boolean) {
+private fun CardImageFace(resId: Int, cardName: String, reversed: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -440,7 +457,7 @@ private fun CardImageFace(resId: Int, reversed: Boolean) {
     ) {
         Image(
             painter = painterResource(resId),
-            contentDescription = null,
+            contentDescription = if (reversed) "$cardName, reversed" else cardName,
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
@@ -672,7 +689,7 @@ private fun CardDetailDialog(
                 if (imageResId != 0) {
                     Image(
                         painter = painterResource(imageResId),
-                        contentDescription = wc.card.name,
+                        contentDescription = if (wc.reversed) "${wc.card.name}, reversed" else wc.card.name,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .height(260.dp)
@@ -720,8 +737,16 @@ private fun CardDetailDialog(
 
                 Spacer(Modifier.height(16.dp))
 
-                TextButton(onClick = onDismiss) {
-                    Text("CLOSE", color = DimIvory, letterSpacing = 2.sp)
+                // Share fires off a generated card image (falling back to a
+                // text share if image generation fails); see ShareCard.kt.
+                val context = LocalContext.current
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { shareCard(context, wc) }) {
+                        Text("✦ SHARE ✦", color = Gold.copy(alpha = 0.85f), letterSpacing = 2.sp)
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("CLOSE", color = DimIvory, letterSpacing = 2.sp)
+                    }
                 }
             }
         }
@@ -732,9 +757,8 @@ private fun CardDetailDialog(
 
 @Composable
 private fun PlanetInfluenceLabel(wc: WeightedCard) {
-    val planet = wc.primaryInfluence ?: return
-    val glyph  = PLANET_GLYPHS[planet.name] ?: ""
-    val name   = planet.name.lowercase().replaceFirstChar { it.uppercase() }
+    val planet   = wc.primaryInfluence ?: return
+    val headline = influenceHeadline(wc) ?: return
 
     var showLore by remember { mutableStateOf(false) }
     if (showLore) {
@@ -742,51 +766,55 @@ private fun PlanetInfluenceLabel(wc: WeightedCard) {
         LoreDialog(lores = lores, onDismiss = { showLore = false })
     }
 
-    if (wc.reversed) {
-        val marker     = wc.reversalMarker ?: ""
-        val flavorText = when (wc.reversalMarker) {
+    // This is the signature "why this card" payoff: the sky pulled this
+    // specific card, made unmissable and shareable via the SHARE action below.
+    val accentColor = if (wc.reversed) TensionRose else Gold
+    val subtitle = if (wc.reversed) {
+        when (wc.reversalMarker) {
             "℞"  -> "retrograde — resisting this card's emergence"
             "□"  -> "in square tension — this card appears against its current"
             "☍"  -> "in opposition — this card appears under resistance"
             else -> "in tension — this card appears against the current sky"
         }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.clickable { showLore = true },
-        ) {
-            Text(
-                text  = "$glyph  $name  $marker".trim(),
-                color = TensionRose.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.bodySmall,
-                letterSpacing = 1.sp,
-            )
-            Text(
-                text      = flavorText,
-                color     = DimIvory,
-                style     = MaterialTheme.typography.labelSmall,
-                fontStyle = FontStyle.Italic,
-                textAlign = TextAlign.Center,
-            )
-        }
     } else {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.clickable { showLore = true },
-        ) {
-            Text(
-                text  = "$glyph  $name",
-                color = Gold.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.bodySmall,
-                letterSpacing = 1.sp,
-            )
-            Text(
-                text      = "strongest planetary influence in this reading",
-                color     = DimIvory,
-                style     = MaterialTheme.typography.labelSmall,
-                fontStyle = FontStyle.Italic,
-                textAlign = TextAlign.Center,
-            )
-        }
+        "strongest planetary influence in this reading"
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(accentColor.copy(alpha = 0.08f))
+            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .clickable { showLore = true }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .semantics { contentDescription = "Tap for what this influence means" },
+    ) {
+        Text(
+            text  = "✦  WHY THIS CARD  ✦  ⓘ",
+            color = accentColor.copy(alpha = 0.55f),
+            style = MaterialTheme.typography.labelSmall,
+            letterSpacing = 2.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text       = headline,
+            color      = accentColor,
+            style      = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            textAlign  = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text      = subtitle,
+            color     = DimIvory,
+            style     = MaterialTheme.typography.labelSmall,
+            fontStyle = FontStyle.Italic,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -858,6 +886,7 @@ private fun AspectRow(aspect: Aspect) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable { showLore = true }
             .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -868,8 +897,10 @@ private fun AspectRow(aspect: Aspect) {
             modifier = Modifier.width(130.dp))
         Text(aspect.type.label, style = MaterialTheme.typography.bodySmall,
             color = color, modifier = Modifier.width(80.dp))
-        Text("${"%.1f".format(aspect.orb)}° orb",
-            style = MaterialTheme.typography.bodySmall, color = DimIvory)
+        Text("${"%.1f".format(aspect.orb)}° orb  ⓘ",
+            style = MaterialTheme.typography.bodySmall,
+            color = DimIvory,
+            modifier = Modifier.semantics { contentDescription = "Tap for what this aspect means" })
     }
 }
 
@@ -909,6 +940,46 @@ private fun LoreDialog(lores: List<Lore>, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Close", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+    )
+}
+
+// ── Discard confirmation ─────────────────────────────────────────────────────
+// Fires when leaving a reading that hasn't been kept — mirrors the confirmation
+// already required to delete a *saved* reading, so an unsaved one gets the same
+// courtesy instead of vanishing silently.
+
+@Composable
+fun DiscardReadingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor   = IndigoSurface,
+        shape            = RoundedCornerShape(8.dp),
+        modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+        title = {
+            Text(
+                text = "Discard this reading?",
+                color = Gold,
+                style = MaterialTheme.typography.titleMedium,
+                letterSpacing = 1.sp,
+            )
+        },
+        text = {
+            Text(
+                text = "This reading hasn't been kept. Leaving now will lose it for good.",
+                color = Ivory,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("DISCARD", color = TensionRose, letterSpacing = 2.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("KEEP LOOKING", color = DimIvory, letterSpacing = 2.sp)
             }
         },
     )

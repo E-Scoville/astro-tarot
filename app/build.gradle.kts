@@ -1,7 +1,44 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// ── Release signing ─────────────────────────────────────────────────────────
+// Resolved from (in order of precedence): a keystore.properties file at the
+// repo root, then Gradle/project properties (-Pandroid.release.<key>=... or
+// gradle.properties), then environment variables. Expected keystore.properties
+// keys (standard Java KeyStore file):
+//   storeFile=/absolute/or/repo-relative/path/to/release.keystore
+//   storePassword=...
+//   keyAlias=...
+//   keyPassword=...
+// None of this is required today: if any piece is missing, or the referenced
+// keystore file doesn't actually exist on disk, `hasReleaseSigning` is false
+// and the release build type is left unsigned so `assembleRelease` still
+// succeeds (e.g. for a checkout with no keystore). Play upload signing can be
+// switched on later purely by dropping a keystore.properties into place, or
+// setting the env vars, in CI — no build script changes needed.
+fun releaseSigningProp(propKey: String, envKey: String): String? {
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) FileInputStream(f).use { load(it) }
+    }
+    return keystoreProps.getProperty(propKey)
+        ?: (findProperty("android.release.$propKey") as String?)
+        ?: System.getenv(envKey)
+}
+
+val releaseStoreFilePath = releaseSigningProp("storeFile", "ANDROID_RELEASE_STORE_FILE")
+val releaseStorePassword = releaseSigningProp("storePassword", "ANDROID_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseSigningProp("keyAlias", "ANDROID_RELEASE_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningProp("keyPassword", "ANDROID_RELEASE_KEY_PASSWORD")
+val releaseKeystoreFile = releaseStoreFilePath?.let { rootProject.file(it) }
+
+val hasReleaseSigning = releaseKeystoreFile?.exists() == true &&
+    releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
 
 android {
     namespace = "com.astrotarot"
@@ -21,11 +58,33 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            // AGP 9 DSL: a single toggle turns on both R8 code shrinking/
+            // obfuscation and (coupled) resource shrinking - there's no
+            // separate isMinifyEnabled/isShrinkResources pair in this DSL
+            // shape. Keep rules are picked up automatically by convention
+            // from src/main/keepRules/*.keep (see rules.keep) - no
+            // proguardFiles() wiring needed/available with this DSL.
             optimization {
-                enable = false
+                enable = true
             }
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            // else: release stays unsigned (assembleRelease still succeeds;
+            // the artifact just can't be installed/uploaded until signed).
         }
     }
     compileOptions {
@@ -50,6 +109,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.play.services.location)
+    implementation(libs.play.billing.ktx)
     implementation(project(":engine"))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

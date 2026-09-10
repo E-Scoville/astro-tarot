@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The 78 tarot card images (drawable/card_*.png) are never referenced statically
+  as R.drawable.card_*; they are resolved at runtime by name via
+  Resources.getIdentifier("card_" + cardName, "drawable", ...) in ReadingScreen.kt.
+  With release resource shrinking enabled (optimization { enable = true }), the
+  shrinker cannot see those dynamic lookups and would strip all card art, leaving
+  blank cards at runtime. This keep rule preserves them.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/card_*" />

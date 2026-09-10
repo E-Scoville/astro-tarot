@@ -11,6 +11,10 @@ data class Spread(
     val name: String,
     val tagline: String,        // one elegant line for the picker
     val positions: List<SpreadPosition>,
+    // Gated behind the one-time "Full Sky" unlock (see docs/monetization.md).
+    // Defaults to false so every existing construction of Spread — including
+    // the ad-hoc test spreads in SpreadTest — keeps compiling unchanged.
+    val premium: Boolean = false,
 )
 
 object Spreads {
@@ -28,7 +32,8 @@ object Spreads {
 
     val HOUSES = Spread("houses", "The Twelve Houses",
         "One card for every house of the heavens — the full portrait.",
-        listOf(
+        premium = true,
+        positions = listOf(
             SpreadPosition("I — The House of Self", house = 1),
             SpreadPosition("II — The House of Worth", house = 2),
             SpreadPosition("III — The House of Words", house = 3),
@@ -45,7 +50,8 @@ object Spreads {
 
     val SEVEN_PLANETS = Spread("planets", "The Seven Planets",
         "One card for each wanderer of the old sky, drawn by that planet alone.",
-        listOf(
+        premium = true,
+        positions = listOf(
             SpreadPosition("☉ The Sun · Vitality & Will",        planet = CelestialBody.SUN),
             SpreadPosition("☽ The Moon · Instinct & Tides",      planet = CelestialBody.MOON),
             SpreadPosition("☿ Mercury · Words & Crossings",      planet = CelestialBody.MERCURY),

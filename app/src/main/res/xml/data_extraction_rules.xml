@@ -4,16 +4,22 @@
    for details.
 -->
 <data-extraction-rules>
+    <!--
+        reading_history.json (context.filesDir, see FileReadingHistoryStore /
+        ReadingViewModel) holds every saved reading's exact GPS coordinates and
+        timestamp. That's sensitive, purely local data with no server backing
+        it, so it is deliberately excluded from both cloud backup and
+        device-to-device transfer rather than swept in by the
+        allowBackup="true" default.
+    -->
     <cloud-backup>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
         -->
+        <exclude domain="file" path="reading_history.json" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="reading_history.json" />
     </device-transfer>
-    -->
 </data-extraction-rules>

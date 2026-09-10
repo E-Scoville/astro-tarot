@@ -164,7 +164,12 @@ object LocalEphemerisCalculator {
         val RAMC = ((280.46061837 + 360.98564736629 * (jd - 2451545.0)).norm360() + lon).norm360().toRad()
         val e    = obliquity.toRad()
         val phi  = lat.toRad()
-        return atan2(-cos(RAMC), sin(RAMC) * cos(e) + tan(phi) * sin(e)).toDeg().norm360()
+        // Root choice: the horizon equation has two solutions 180° apart (the rising
+        // and setting points). A bare atan2(-cos, +denom) selects the DESCENDANT.
+        // Negating both arguments (equivalently +180°, re-normalised) selects the true
+        // rising point. Reference check: at the equator (phi=0) with RAMC=0 this yields
+        // ~90° (0° Cancer), the correct Ascendant — not ~270° (Capricorn/Descendant).
+        return atan2(cos(RAMC), -(sin(RAMC) * cos(e) + tan(phi) * sin(e))).toDeg().norm360()
     }
 
     /** Midheaven (MC) from Local Sidereal Time. */

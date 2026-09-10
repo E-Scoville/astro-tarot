@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Paths exposed by the com.astrotarot.fileprovider FileProvider (see
+    ShareCard.kt), which shares a generated card image via ACTION_SEND.
+    cache-path "shared_images" matches SHARE_IMAGE_SUBDIR in ShareCard.kt —
+    i.e. context.cacheDir/shared_images.
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path
+        name="shared_images"
+        path="shared_images/" />
+</paths>

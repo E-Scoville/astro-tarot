@@ -99,3 +99,42 @@ data class Aspect(
     val type: AspectType,
     val orb: Double   // degrees from exact
 )
+
+/**
+ * A natal (birth) chart: the ecliptic snapshot at the moment and place of birth.
+ *
+ * Structurally this is just an ephemeris reading frozen in time — the very same
+ * output [AstroTransitResponse] carries — so it REUSES [PlanetPosition] rather than
+ * introducing a parallel position type. Only the natal planetary longitudes (carried
+ * by PlanetPosition) are needed to detect transit-to-natal contacts; the chart angles
+ * are retained for completeness and future natal-house work.
+ *
+ * The birth data never has to leave the device: build one with the same offline
+ * ephemeris the live sky uses (see the `fromBirthData` factory in the data layer),
+ * or wrap an already-computed snapshot with [fromTransitResponse].
+ */
+data class NatalChart(
+    val positions: List<PlanetPosition>,
+    val ascendantDegree: Double = 0.0,
+    val midheavenDegree: Double = 0.0,
+) {
+    companion object {
+        /** Wrap an ephemeris snapshot computed for the birth instant/place as a natal chart. */
+        fun fromTransitResponse(response: AstroTransitResponse): NatalChart =
+            NatalChart(response.positions, response.ascendantDegree, response.midheavenDegree)
+    }
+}
+
+/**
+ * An aspect between a CURRENTLY TRANSITING planet and a NATAL planet — the core
+ * signal of practicing astrology ("transiting Saturn square natal Sun"). Kept
+ * distinct from [Aspect] (which relates two bodies within a single sky) so the
+ * transiting-vs-natal roles are never ambiguous: [transiting] moves across the
+ * sky today, [natal] is fixed at birth.
+ */
+data class TransitNatalAspect(
+    val transiting: CelestialBody,
+    val natal: CelestialBody,
+    val type: AspectType,
+    val orb: Double,   // degrees from exact
+)

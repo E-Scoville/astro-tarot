@@ -16,6 +16,7 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 val LocalSoundManager = compositionLocalOf<SoundManager?> { null }
 
@@ -38,7 +39,9 @@ class SoundManager(context: Context) {
 
     private var flipId   = 0
     private var revealId = 0
-    private val ready    = mutableSetOf<Int>()
+    // Written from the SoundPool load-complete callback thread, read from the UI
+    // thread in playFlip()/playReveal() — needs a thread-safe backing structure.
+    private val ready    = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
     // ── MediaPlayer for ambient drone ─────────────────────────────────────────
 
@@ -174,14 +177,21 @@ class SoundManager(context: Context) {
         val n   = sampleRate * 180 / 1000
         val out = ShortArray(n)
         val rng = java.util.Random(7L)
+        // One-pole lowpass on the noise bed (~1.4 kHz cutoff) rounds raw Gaussian hiss
+        // into a softer "cloth" whoosh — quieter top end, same overall loudness once
+        // renormalized — better suited to the app's calm, premium tone than white noise.
+        val cutoffHz = 1400.0
+        val lpAlpha  = 1.0 - exp(-2.0 * PI * cutoffHz / sampleRate)
+        val lpNorm   = 1.0 / sqrt(lpAlpha / (2.0 - lpAlpha))
+        var noiseLp  = 0.0
         for (i in 0 until n) {
             val t    = i.toDouble() / n
             val tSec = i.toDouble() / sampleRate
             val env  = if (t < 0.04) t / 0.04 else exp(-6.0 * (t - 0.04))
             val freq   = 600.0 - 400.0 * t
             val sweep  = sin(2.0 * PI * freq * tSec)
-            val noise  = rng.nextGaussian()
-            val sample = (0.55 * noise + 0.45 * sweep) * env
+            noiseLp   += lpAlpha * (rng.nextGaussian() - noiseLp)
+            val sample = (0.55 * (noiseLp * lpNorm) + 0.45 * sweep) * env
             out[i] = (sample * Short.MAX_VALUE * 0.48)
                 .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }

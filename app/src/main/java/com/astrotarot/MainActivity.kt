@@ -2,6 +2,7 @@ package com.astrotarot
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,33 +12,101 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.astrotarot.billing.BillingManager
+import com.astrotarot.billing.PlayBillingManager
+import com.astrotarot.data.NatalStore
+import com.astrotarot.engine.data.fromBirthData
+import com.astrotarot.engine.domain.model.NatalChart
 import com.astrotarot.ui.LocalSoundManager
 import com.astrotarot.ui.ReadingUiState
 import com.astrotarot.ui.ReadingViewModel
 import com.astrotarot.ui.SoundManager
+import com.astrotarot.ui.screens.DiscardReadingDialog
 import com.astrotarot.ui.screens.InfoScreen
 import com.astrotarot.ui.screens.LoadingScreen
 import com.astrotarot.ui.screens.ReadingScreen
 import com.astrotarot.ui.screens.WelcomeScreen
 import com.astrotarot.ui.theme.AstroTarotTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var soundManager: SoundManager
 
+    // Composition root for billing (see docs/monetization.md): the real Play
+    // Billing-backed manager, not the Noop stub — swapping this line back to
+    // NoopBillingManager(applicationContext) is the entire rollback path if
+    // the real integration ever needs to be pulled.
+    private lateinit var billingManager: BillingManager
+
+    // "Your Sky": the reader's on-device birth data (see docs and NatalStore).
+    private lateinit var natalStore: NatalStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         soundManager = SoundManager(applicationContext)
+        billingManager = PlayBillingManager(applicationContext)
+        billingManager.startConnection()
+        natalStore = NatalStore(applicationContext)
         enableEdgeToEdge()
         setContent {
             AstroTarotTheme {
                 CompositionLocalProvider(LocalSoundManager provides soundManager) {
-                val vm: ReadingViewModel = viewModel(factory = ReadingViewModel.factory(applicationContext))
+                // Draw-time gate for "Your Sky": a natal chart reaches the engine ONLY
+                // when the Full Sky is purchased AND the toggle is on AND birth data is
+                // set — otherwise null, so the natal weighting stays behind the purchase.
+                val natalChartProvider: () -> NatalChart? = {
+                    val data = natalStore.currentBirthData()
+                    if (billingManager.fullSkyUnlocked.value &&
+                        natalStore.isReadAgainstChart() &&
+                        data != null
+                    ) {
+                        NatalChart.fromBirthData(data.latitude, data.longitude, data.birthUtcMillis)
+                    } else {
+                        null
+                    }
+                }
+                val vm: ReadingViewModel = viewModel(
+                    factory = ReadingViewModel.factory(applicationContext, natalChartProvider),
+                )
                 val state by vm.state.collectAsState()
                 val history by vm.history.collectAsState()
+                val fullSkyUnlocked by billingManager.fullSkyUnlocked.collectAsState()
+                val natalEnabled by natalStore.readAgainstChart.collectAsState()
+                val birthData by natalStore.birthData.collectAsState()
                 var showInfo by remember { mutableStateOf(false) }
+                // True while a "Discard this reading?" prompt is up, guarding the exit
+                // from an unsaved Success state (New Reading button or back gesture).
+                var pendingDiscard by remember { mutableStateOf(false) }
+                val billingScope = rememberCoroutineScope()
+
+                // Leaves the reading on screen, confirming first if it was never kept —
+                // shared by the "New Reading" button and the back gesture below.
+                val requestLeaveReading: () -> Unit = leave@ {
+                    val current = state as? ReadingUiState.Success ?: return@leave
+                    if (current.isSaved) vm.reset() else pendingDiscard = true
+                }
+
+                // System back should return to the Welcome screen from Reading/Info
+                // instead of exiting the app; on Welcome itself, default behavior (exit)
+                // is left untouched. While a reading is loading, back cancels the
+                // in-flight work instead of exiting the app entirely.
+                BackHandler(enabled = showInfo) { showInfo = false }
+                BackHandler(
+                    enabled = !showInfo &&
+                        (state is ReadingUiState.FetchingLocation || state is ReadingUiState.Calculating),
+                ) { vm.cancel() }
+                BackHandler(enabled = !showInfo && state is ReadingUiState.Success) { requestLeaveReading() }
+
+                if (pendingDiscard) {
+                    DiscardReadingDialog(
+                        onConfirm = { pendingDiscard = false; vm.reset() },
+                        onDismiss = { pendingDiscard = false },
+                    )
+                }
 
                 if (showInfo) {
                     InfoScreen(
@@ -56,6 +125,18 @@ class MainActivity : ComponentActivity() {
                                 history = history,
                                 onRestoreReading = { vm.restoreReading(it) },
                                 onDeleteReading = { vm.deleteReading(it) },
+                                fullSkyUnlocked = fullSkyUnlocked,
+                                onUnlockRequested = {
+                                    billingScope.launch { billingManager.purchaseFullSky(this@MainActivity) }
+                                },
+                                onRestorePurchasesRequested = {
+                                    billingScope.launch { billingManager.restorePurchases() }
+                                },
+                                natalEnabled = natalEnabled,
+                                onNatalEnabledChange = { natalStore.setReadAgainstChart(it) },
+                                birthData = birthData,
+                                onSaveBirthData = { natalStore.setBirthData(it) },
+                                onClearBirthData = { natalStore.clearBirthData() },
                                 modifier = Modifier.fillMaxSize(),
                             )
 
@@ -63,13 +144,14 @@ class MainActivity : ComponentActivity() {
                         is ReadingUiState.Calculating ->
                             LoadingScreen(
                                 state = s,
+                                onCancel = { vm.cancel() },
                                 modifier = Modifier.fillMaxSize(),
                             )
 
                         is ReadingUiState.Success ->
                             ReadingScreen(
                                 state = s,
-                                onNewReading = { vm.reset() },
+                                onNewReading = requestLeaveReading,
                                 onKeepReading = { vm.saveCurrentReading() },
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -93,5 +175,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         soundManager.release()
+        billingManager.endConnection()
     }
 }

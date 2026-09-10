@@ -22,6 +22,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,9 +79,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.astrotarot.R
+import com.astrotarot.data.BirthData
 import com.astrotarot.data.ReadingRecord
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
+import com.astrotarot.ui.BirthDataDialog
 import com.astrotarot.ui.ReadingUiState
 import com.astrotarot.ui.artNouveauBackground
 import com.astrotarot.ui.historyRowText
@@ -93,6 +98,7 @@ import com.astrotarot.ui.theme.ReversedRed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -106,6 +112,22 @@ private val LOCATION_PERMISSIONS = arrayOf(
 )
 
 private val DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm")
+
+// ── Free-tier gates (see docs/monetization.md) ────────────────────────────────
+// Display/restore-only limit — never a storage limit (nothing is ever deleted
+// to enforce this; see FileReadingHistoryStore). Lifts immediately, with no
+// re-fetch, the moment fullSkyUnlocked flips true.
+//
+// Note there is deliberately no date-range gate alongside this one: the date
+// picker below is unrestricted for everyone. "Readings across time" (any
+// past/present/future date, no bound) is promised without qualification in
+// the in-app info screen, the store listing, and the README — capping it
+// behind the paywall would contradict what the app itself tells users it
+// does, which is worse than the missing-messaging problem that prompted this
+// gate to be reconsidered. See docs/monetization.md for the full reasoning.
+
+/** How many of the most recent saved readings stay visible/restorable for free. */
+private const val FREE_HISTORY_WINDOW = 8
 
 private fun Address.displayName(): String = listOfNotNull(
     locality ?: featureName,
@@ -160,15 +182,39 @@ fun WelcomeScreen(
     history: List<ReadingRecord> = emptyList(),
     onRestoreReading: (ReadingRecord) -> Unit = {},
     onDeleteReading: (ReadingRecord) -> Unit = {},
+    // "Full Sky" one-time unlock (see docs/monetization.md). fullSkyUnlocked
+    // mirrors EntitlementStore; the two callbacks route a tap on a locked
+    // spread / the unlock affordance to BillingManager.purchaseFullSky(), and
+    // "Restore purchases" to BillingManager.restorePurchases() — both stay
+    // reachable near the paywall per the ethical guardrails in that doc.
+    fullSkyUnlocked: Boolean = false,
+    onUnlockRequested: () -> Unit = {},
+    onRestorePurchasesRequested: () -> Unit = {},
+    // "Your Sky" (premium natal weighting, see NatalStore). natalEnabled mirrors the
+    // "read against my birth chart" toggle; birthData is the saved chart (or null).
+    // The section is gated behind fullSkyUnlocked exactly like the premium spreads:
+    // while locked, its only tap routes to onUnlockRequested.
+    natalEnabled: Boolean = false,
+    onNatalEnabledChange: (Boolean) -> Unit = {},
+    birthData: BirthData? = null,
+    onSaveBirthData: (BirthData) -> Unit = {},
+    onClearBirthData: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope   = rememberCoroutineScope()
 
+    // Free tier shows only the most recent readings; nothing is ever deleted
+    // to enforce this (see FREE_HISTORY_WINDOW doc comment above).
+    val visibleHistory = if (fullSkyUnlocked) history else history.take(FREE_HISTORY_WINDOW)
+    val hiddenHistoryCount = (history.size - visibleHistory.size).coerceAtLeast(0)
+
     var showLocation  by remember { mutableStateOf(false) }
+    var locationDenied by remember { mutableStateOf(false) }
     var showTime      by remember { mutableStateOf(false) }
     var showZonePicker by remember { mutableStateOf(false) }
     var showSpreadPicker by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    var showBirthDialog by remember { mutableStateOf(false) }
     var selectedSpread by remember { mutableStateOf(Spreads.ANGLES) }
 
     // Location search state
@@ -195,10 +241,21 @@ fun WelcomeScreen(
         val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) onReadingRequested(resolvedTimestamp(), selectedSpread)
-        else showLocation = true
+        else {
+            showLocation = true
+            locationDenied = true
+        }
     }
 
     fun onGpsButtonTapped() {
+        // Defensive gate: the spread picker already routes taps on a locked
+        // spread to the unlock flow instead of selecting it, so this should
+        // be unreachable in practice — but a reading is never cast for a
+        // premium spread while locked, full stop.
+        if (selectedSpread.premium && !fullSkyUnlocked) {
+            onUnlockRequested()
+            return
+        }
         val hasPermission = ContextCompat.checkSelfPermission(
             context, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
@@ -233,7 +290,7 @@ fun WelcomeScreen(
         val cal = Calendar.getInstance().apply {
             set(base.year, base.monthValue - 1, base.dayOfMonth, base.hour, base.minute)
         }
-        DatePickerDialog(
+        val dialog = DatePickerDialog(
             context,
             R.style.AstroPickerDialog,
             { _, year, month, day ->
@@ -252,7 +309,11 @@ fun WelcomeScreen(
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
             cal.get(Calendar.DAY_OF_MONTH),
-        ).show()
+        )
+        // The full historical/future date range is available to everyone — see
+        // the "Date range: not gated" note in docs/monetization.md for why this
+        // was deliberately kept free rather than reintroduced as a paywall lever.
+        dialog.show()
     }
 
     if (showZonePicker) {
@@ -265,18 +326,32 @@ fun WelcomeScreen(
 
     if (showHistory) {
         HistoryPickerDialog(
-            history   = history,
-            onSelect  = onRestoreReading,
-            onDelete  = onDeleteReading,
-            onDismiss = { showHistory = false },
+            history            = visibleHistory,
+            hiddenCount        = hiddenHistoryCount,
+            onSelect           = onRestoreReading,
+            onDelete           = onDeleteReading,
+            onUnlockRequested  = { showHistory = false; onUnlockRequested() },
+            onDismiss          = { showHistory = false },
+        )
+    }
+
+    // Only reachable while unlocked (the section's entry points are gated below).
+    if (showBirthDialog && fullSkyUnlocked) {
+        BirthDataDialog(
+            initial   = birthData,
+            onSave    = onSaveBirthData,
+            onClear   = onClearBirthData,
+            onDismiss = { showBirthDialog = false },
         )
     }
 
     if (showSpreadPicker) {
         SpreadPickerDialog(
-            currentSpread = selectedSpread,
-            onSelect      = { selectedSpread = it },
-            onDismiss     = { showSpreadPicker = false },
+            currentSpread     = selectedSpread,
+            fullSkyUnlocked   = fullSkyUnlocked,
+            onSelect          = { selectedSpread = it },
+            onUnlockRequested = { showSpreadPicker = false; onUnlockRequested() },
+            onDismiss         = { showSpreadPicker = false },
         )
     }
 
@@ -290,7 +365,10 @@ fun WelcomeScreen(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(32.dp),
+            modifier = Modifier
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(32.dp),
         ) {
             CelestialRosette()
 
@@ -316,7 +394,7 @@ fun WelcomeScreen(
             Spacer(Modifier.height(6.dp))
 
             Text(
-                text = "Nothing is random.",
+                text = "The sky sets the odds.",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 color = Gold.copy(alpha = 0.85f),
@@ -367,6 +445,35 @@ fun WelcomeScreen(
                 }
             }
 
+            // ── Full Sky unlock affordance ─────────────────────────────
+            // A single honest "unlock" tap plus an always-reachable restore
+            // path — no scarcity, no badges beyond a plain lock glyph (see
+            // Ethical guardrails in docs/monetization.md).
+            if (!fullSkyUnlocked) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    TextButton(onClick = onUnlockRequested) {
+                        Text(
+                            "🔒  Unlock the Full Sky",
+                            color = Gold.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text("·", color = DimIvory.copy(alpha = 0.4f))
+                    TextButton(onClick = onRestorePurchasesRequested) {
+                        Text(
+                            "Restore purchases",
+                            color = DimIvory,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(8.dp))
 
             OutlinedButton(
@@ -397,6 +504,16 @@ fun WelcomeScreen(
 
             AnimatedVisibility(visible = showLocation, enter = expandVertically(), exit = shrinkVertically()) {
                 Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    if (locationDenied) {
+                        Text(
+                            text = "Location access was denied — search for a place or enter a location manually below.",
+                            color = DimIvory,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontStyle = FontStyle.Italic,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        )
+                    }
                     val fieldColors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor   = Gold,
                         unfocusedBorderColor = DimIvory,
@@ -485,6 +602,10 @@ fun WelcomeScreen(
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = {
+                                if (selectedSpread.premium && !fullSkyUnlocked) {
+                                    onUnlockRequested()
+                                    return@OutlinedButton
+                                }
                                 val a = selectedAddress ?: return@OutlinedButton
                                 onManualCoordinates(a.latitude, a.longitude, resolvedTimestamp(), selectedSpread)
                             },
@@ -603,6 +724,128 @@ fun WelcomeScreen(
                 }
             }
 
+            // ── Your Sky: premium natal weighting ─────────────────────
+            OrnamentalDivider()
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "✦  Your Sky  ✦",
+                    color = Gold.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Weight each draw against your own birth chart.",
+                    color = DimIvory,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+
+                if (!fullSkyUnlocked) {
+                    // Premium gate — the only tap here routes to the unlock flow,
+                    // consistent with how locked spreads and hidden history behave.
+                    TextButton(onClick = onUnlockRequested) {
+                        Text(
+                            "🔒  Unlock the Full Sky to read against your chart",
+                            color = Gold.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Read against my birth chart",
+                            color = DimIvory,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Switch(
+                            checked = natalEnabled,
+                            onCheckedChange = onNatalEnabledChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor   = MaterialTheme.colorScheme.primary,
+                                checkedTrackColor   = MaterialTheme.colorScheme.primaryContainer,
+                                uncheckedThumbColor = DimIvory,
+                                uncheckedTrackColor = DimIvory.copy(alpha = 0.3f),
+                            ),
+                        )
+                    }
+
+                    if (birthData != null) {
+                        val zone = runCatching { ZoneId.of(birthData.zoneId) }.getOrNull()
+                            ?: ZoneId.systemDefault()
+                        val castLine = Instant.ofEpochMilli(birthData.birthUtcMillis)
+                            .atZone(zone).format(DATE_TIME_FMT)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = birthData.label,
+                            color = Ivory,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "$castLine  ${zone.utcOffsetLabel()}",
+                            color = DimIvory,
+                            style = MaterialTheme.typography.labelSmall,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (natalEnabled) {
+                            Text(
+                                text = "Applied to every draw.",
+                                color = Gold.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.labelSmall,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        TextButton(onClick = { showBirthDialog = true }) {
+                            Text(
+                                "Edit birth data",
+                                color = Gold.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = { showBirthDialog = true },
+                            shape  = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, GoldFrameBrush),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = IndigoSurface.copy(alpha = 0.4f),
+                                contentColor   = Gold,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("✦  Set your birth data  ✦", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        }
+                        if (natalEnabled) {
+                            Text(
+                                text = "Set your birth data to apply it.",
+                                color = DimIvory,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontStyle = FontStyle.Italic,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             // ── Error message ─────────────────────────────────────────
             if (state is ReadingUiState.Error) {
                 Spacer(Modifier.height(16.dp))
@@ -622,8 +865,10 @@ fun WelcomeScreen(
 @Composable
 private fun HistoryPickerDialog(
     history: List<ReadingRecord>,
+    hiddenCount: Int,
     onSelect: (ReadingRecord) -> Unit,
     onDelete: (ReadingRecord) -> Unit,
+    onUnlockRequested: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<ReadingRecord?>(null) }
@@ -649,6 +894,7 @@ private fun HistoryPickerDialog(
             )
         },
         text = {
+            Column {
             LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                 items(history) { record ->
                     val rowText = historyRowText(
@@ -701,6 +947,26 @@ private fun HistoryPickerDialog(
                         HorizontalDivider(color = DimIvory.copy(alpha = 0.08f))
                     }
                 }
+            }
+            // Older readings are never deleted to enforce this — they're just
+            // not shown/restorable here until the Full Sky unlock lifts the cap.
+            if (hiddenCount > 0) {
+                HorizontalDivider(color = DimIvory.copy(alpha = 0.12f))
+                Text(
+                    text = "$hiddenCount earlier reading${if (hiddenCount == 1) "" else "s"} hidden.",
+                    color = DimIvory,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp),
+                )
+                TextButton(onClick = onUnlockRequested, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                    Text(
+                        "🔒  Unlock the Full Sky to see your full history",
+                        color = Gold.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
             }
         },
         confirmButton = {
@@ -832,7 +1098,9 @@ private fun ZonePickerDialog(
 @Composable
 private fun SpreadPickerDialog(
     currentSpread: Spread,
+    fullSkyUnlocked: Boolean,
     onSelect: (Spread) -> Unit,
+    onUnlockRequested: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -851,11 +1119,17 @@ private fun SpreadPickerDialog(
             LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                 items(Spreads.ALL) { spread ->
                     val isSelected = spread.id == currentSpread.id
+                    val isLocked = spread.premium && !fullSkyUnlocked
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(spread); onDismiss() }
+                            // A locked spread's tap opens the unlock flow instead of
+                            // selecting it — never a partial/teased selection.
+                            .clickable {
+                                if (isLocked) onUnlockRequested() else onSelect(spread)
+                                onDismiss()
+                            }
                             .padding(vertical = 10.dp, horizontal = 4.dp),
                     ) {
                         Text(
@@ -864,14 +1138,28 @@ private fun SpreadPickerDialog(
                             fontSize = 10.sp,
                         )
                         Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text  = spread.name,
+                                    color = when {
+                                        isSelected -> Gold
+                                        isLocked   -> DimIvory
+                                        else       -> Ivory
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                                if (isLocked) {
+                                    Text(
+                                        text  = "  🔒",
+                                        color = DimIvory,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
                             Text(
-                                text  = spread.name,
-                                color = if (isSelected) Gold else Ivory,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            )
-                            Text(
-                                text  = spread.tagline,
+                                text  = if (isLocked) "Unlock the Full Sky to use this spread."
+                                        else spread.tagline,
                                 color = DimIvory,
                                 style = MaterialTheme.typography.labelSmall,
                             )

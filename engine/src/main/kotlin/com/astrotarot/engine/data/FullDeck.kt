@@ -84,7 +84,7 @@ val FULL_DECK: List<TarotCard> = buildList {
     add(TarotCard("The Devil", ArcanaType.MAJOR,
         associatedSign = ZodiacSign.CAPRICORN,
         baseDescription = "Shadow self, attachment, addiction, restriction.",
-        reversedDescription = "Releasing limiting beliefs, detachment, reclaiming power."))
+        reversedDescription = "Bondage recognized but not yet broken, guarded detachment, withheld power."))
 
     add(TarotCard("The Tower", ArcanaType.MAJOR,
         associatedBody = CelestialBody.MARS,
@@ -99,7 +99,7 @@ val FULL_DECK: List<TarotCard> = buildList {
     add(TarotCard("The Moon", ArcanaType.MAJOR,
         associatedSign = ZodiacSign.PISCES,
         baseDescription = "Illusion, fear, the unconscious, confusion.",
-        reversedDescription = "Release of fear, clarity emerging, repressed emotions surfacing."))
+        reversedDescription = "Fear working beneath the surface, clarity withheld, repressed emotions stirring."))
 
     add(TarotCard("The Sun", ArcanaType.MAJOR,
         associatedBody = CelestialBody.SUN,
@@ -208,13 +208,13 @@ val FULL_DECK: List<TarotCard> = buildList {
         associatedBody = CelestialBody.MOON, associatedSign = ZodiacSign.CANCER,
         longitudeRangeStart = 110.0, longitudeRangeEnd = 120.0,
         baseDescription = "Meditation, apathy, reevaluation, missed opportunities.",
-        reversedDescription = "Returning clarity, new motivation, seizing opportunities."))
+        reversedDescription = "Interest stirring beneath apathy, inward retreat, opportunities noticed but declined."))
 
     add(TarotCard("Five of Cups", ArcanaType.MINOR_NUMBERED, suit = Suit.CUPS,
         associatedBody = CelestialBody.MARS, associatedSign = ZodiacSign.SCORPIO,
         longitudeRangeStart = 210.0, longitudeRangeEnd = 220.0,
         baseDescription = "Regret, loss, disappointment, grief, mourning.",
-        reversedDescription = "Moving on, forgiveness, acceptance, recovery."))
+        reversedDescription = "Grief turned inward, forgiveness withheld, acceptance not yet reached."))
 
     add(TarotCard("Six of Cups", ArcanaType.MINOR_NUMBERED, suit = Suit.CUPS,
         associatedBody = CelestialBody.SUN, associatedSign = ZodiacSign.SCORPIO,
@@ -226,7 +226,7 @@ val FULL_DECK: List<TarotCard> = buildList {
         associatedBody = CelestialBody.VENUS, associatedSign = ZodiacSign.SCORPIO,
         longitudeRangeStart = 230.0, longitudeRangeEnd = 240.0,
         baseDescription = "Choices, fantasy, illusion, wishful thinking.",
-        reversedDescription = "Alignment, clarity, making decisions, grounded thinking."))
+        reversedDescription = "Clarity forming inwardly, decision deferred, illusions quietly stripped away."))
 
     add(TarotCard("Eight of Cups", ArcanaType.MINOR_NUMBERED, suit = Suit.CUPS,
         associatedBody = CelestialBody.SATURN, associatedSign = ZodiacSign.PISCES,
@@ -258,7 +258,7 @@ val FULL_DECK: List<TarotCard> = buildList {
         associatedBody = CelestialBody.SATURN, associatedSign = ZodiacSign.LIBRA,
         longitudeRangeStart = 190.0, longitudeRangeEnd = 200.0,
         baseDescription = "Heartbreak, grief, sorrow, emotional pain.",
-        reversedDescription = "Recovery, moving on, forgiveness, optimism returning."))
+        reversedDescription = "Pain held inward, slow private recovery, forgiveness withheld."))
 
     add(TarotCard("Four of Swords", ArcanaType.MINOR_NUMBERED, suit = Suit.SWORDS,
         associatedBody = CelestialBody.JUPITER, associatedSign = ZodiacSign.LIBRA,
@@ -288,13 +288,13 @@ val FULL_DECK: List<TarotCard> = buildList {
         associatedBody = CelestialBody.JUPITER, associatedSign = ZodiacSign.GEMINI,
         longitudeRangeStart = 60.0, longitudeRangeEnd = 70.0,
         baseDescription = "Restriction, imprisonment, victim mentality, self-imposed limitation.",
-        reversedDescription = "Self-acceptance, new perspective, freedom, releasing limitations."))
+        reversedDescription = "Seeing an exit not yet taken, limits easing inwardly, freedom withheld."))
 
     add(TarotCard("Nine of Swords", ArcanaType.MINOR_NUMBERED, suit = Suit.SWORDS,
         associatedBody = CelestialBody.MARS, associatedSign = ZodiacSign.GEMINI,
         longitudeRangeStart = 70.0, longitudeRangeEnd = 80.0,
         baseDescription = "Anxiety, worry, fear, nightmares, mental anguish.",
-        reversedDescription = "Finding hope, releasing anxiety, despairing less."))
+        reversedDescription = "Anxiety carried in silence, hope withheld, despair easing only inwardly."))
 
     add(TarotCard("Ten of Swords", ArcanaType.MINOR_NUMBERED, suit = Suit.SWORDS,
         associatedBody = CelestialBody.SUN, associatedSign = ZodiacSign.GEMINI,

@@ -15,6 +15,7 @@ import com.astrotarot.data.ReadingHistoryStore
 import com.astrotarot.data.ReadingRecord
 import com.astrotarot.data.toRecord
 import com.astrotarot.engine.domain.model.Aspect
+import com.astrotarot.engine.domain.model.NatalChart
 import com.astrotarot.engine.domain.model.PlanetPosition
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
@@ -22,6 +23,7 @@ import com.astrotarot.engine.domain.model.WeightedCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,6 +59,10 @@ class ReadingViewModel(
     private val readingBuilder: ReadingBuilder = EngineReadingBuilder,
     private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // "Your Sky": supplies the reader's natal chart at draw time, or null when the
+    // feature is unavailable (not purchased / toggle off / no birth data set). The
+    // default keeps the plain sky-only behaviour and existing constructor calls intact.
+    private val natalChartProvider: () -> NatalChart? = { null },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ReadingUiState>(ReadingUiState.Idle)
@@ -64,6 +70,10 @@ class ReadingViewModel(
 
     private val _history = MutableStateFlow<List<ReadingRecord>>(emptyList())
     val history: StateFlow<List<ReadingRecord>> = _history.asStateFlow()
+
+    /** The currently in-flight reading job (GPS fetch, calculation, or restore), if any.
+     * Kept so [cancel] can stop it when the user backs out of the loading screen. */
+    private var currentJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -75,7 +85,7 @@ class ReadingViewModel(
 
     fun startReading(timestamp: Long = System.currentTimeMillis(), spread: Spread = Spreads.ANGLES) {
         if (isBusy()) return
-        viewModelScope.launch {
+        currentJob = viewModelScope.launch {
             _state.value = ReadingUiState.FetchingLocation
             try {
                 val (lat, lon) = locationProvider.currentCoordinates()
@@ -96,7 +106,7 @@ class ReadingViewModel(
         spread: Spread = Spreads.ANGLES,
     ) {
         if (isBusy()) return
-        viewModelScope.launch {
+        currentJob = viewModelScope.launch {
             _state.value = ReadingUiState.Calculating
             try {
                 finishReading(lat, lon, timestamp, spread)
@@ -146,7 +156,7 @@ class ReadingViewModel(
     /** Rebuild a past reading from the collection. Restored readings are already kept. */
     fun restoreReading(record: ReadingRecord) {
         if (isBusy()) return
-        viewModelScope.launch {
+        currentJob = viewModelScope.launch {
             _state.value = ReadingUiState.Calculating
             try {
                 _state.value = withContext(computeDispatcher) { readingBuilder.restore(record) }
@@ -160,23 +170,41 @@ class ReadingViewModel(
 
     fun reset() { _state.value = ReadingUiState.Idle }
 
+    /**
+     * Cancels whatever reading is currently in flight (GPS fetch, calculation, or
+     * restore) and returns to Idle. Used when the user backs out of the loading
+     * screen instead of waiting through a slow GPS fix or calculation.
+     */
+    fun cancel() {
+        currentJob?.cancel()
+        currentJob = null
+        _state.value = ReadingUiState.Idle
+    }
+
     private fun isBusy(): Boolean =
         _state.value is ReadingUiState.FetchingLocation ||
         _state.value is ReadingUiState.Calculating
 
     private suspend fun finishReading(lat: Double, lon: Double, timestamp: Long, spread: Spread) {
-        // Nothing is written here: a new reading is kept only if asked for.
+        // Resolve the natal chart on the calling (main) dispatcher before handing off:
+        // the provider reads the entitlement/toggle/birth-data gates, and returns null
+        // whenever "Your Sky" should not apply. Nothing is written here either.
+        val natalChart = natalChartProvider()
         _state.value = withContext(computeDispatcher) {
-            readingBuilder.build(lat, lon, timestamp, spread)
+            readingBuilder.build(lat, lon, timestamp, spread, natalChart)
         }
     }
 
     companion object {
-        fun factory(context: Context): ViewModelProvider.Factory = viewModelFactory {
+        fun factory(
+            context: Context,
+            natalChartProvider: () -> NatalChart? = { null },
+        ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ReadingViewModel(
-                    locationProvider = FusedLocationProvider(context),
-                    historyStore     = FileReadingHistoryStore(File(context.filesDir, "reading_history.json")),
+                    locationProvider   = FusedLocationProvider(context),
+                    historyStore       = FileReadingHistoryStore(File(context.filesDir, "reading_history.json")),
+                    natalChartProvider = natalChartProvider,
                 )
             }
         }

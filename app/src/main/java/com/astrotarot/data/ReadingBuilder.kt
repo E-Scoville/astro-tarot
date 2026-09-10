@@ -5,6 +5,7 @@ import com.astrotarot.engine.data.LocalEphemerisCalculator
 import com.astrotarot.engine.domain.AspectCalculator
 import com.astrotarot.engine.domain.TarotAstrologyEngine
 import com.astrotarot.engine.domain.model.CelestialBody
+import com.astrotarot.engine.domain.model.NatalChart
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.SpreadPosition
 import com.astrotarot.engine.domain.model.Spreads
@@ -15,6 +16,22 @@ import com.astrotarot.ui.ReadingUiState
 interface ReadingBuilder {
     fun build(lat: Double, lon: Double, timestamp: Long, spread: Spread): ReadingUiState.Success
 
+    /**
+     * "Your Sky" overload: builds the reading, additionally weighting the draw against
+     * the reader's [natalChart] when one is supplied. A null chart reproduces the plain
+     * [build] behaviour byte-for-byte, so the natal weighting is genuinely gated by the
+     * caller passing a chart at all.
+     *
+     * Added as a sibling overload rather than a trailing default parameter on [build]
+     * because [build] is overridden by test fakes; a new overload leaves that
+     * test-relied signature untouched. The default body delegates to the sky-only
+     * [build], so a fake that only overrides the 4-arg form still behaves correctly.
+     */
+    fun build(
+        lat: Double, lon: Double, timestamp: Long, spread: Spread,
+        natalChart: NatalChart?,
+    ): ReadingUiState.Success = build(lat, lon, timestamp, spread)
+
     /** Reopens a past reading exactly as it was recorded, deriving nothing anew. */
     fun restore(record: ReadingRecord): ReadingUiState.Success
 }
@@ -24,10 +41,19 @@ object EngineReadingBuilder : ReadingBuilder {
     private val engine = TarotAstrologyEngine(FULL_DECK)
     private val deckByName = FULL_DECK.associateBy { it.name }
 
-    override fun build(lat: Double, lon: Double, timestamp: Long, spread: Spread): ReadingUiState.Success {
+    override fun build(lat: Double, lon: Double, timestamp: Long, spread: Spread): ReadingUiState.Success =
+        build(lat, lon, timestamp, spread, natalChart = null)
+
+    override fun build(
+        lat: Double, lon: Double, timestamp: Long, spread: Spread,
+        natalChart: NatalChart?,
+    ): ReadingUiState.Success {
         val astro   = LocalEphemerisCalculator.calculate(lat, lon, timestamp)
         val aspects = AspectCalculator.calculate(astro.positions)
-        val reading = engine.generateSpreadReading(astro.positions, spread, aspects = aspects)
+        // A null chart leaves the engine on its sky-only path (identical to before).
+        val reading = engine.generateSpreadReading(
+            astro.positions, spread, aspects = aspects, natalChart = natalChart,
+        )
         return ReadingUiState.Success(
             reading         = reading,
             positions       = astro.positions,

@@ -10,9 +10,14 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
         transits: List<PlanetPosition>,
         cardsToDraw: Int,
         aspects: List<Aspect> = AspectCalculator.calculate(transits),
-        random: Random = Random.Default
+        random: Random = Random.Default,
+        // "Your Sky": when a natal chart is supplied, cards whose ruling planet is in
+        // a tight transit-to-natal aspect get an additional bounded nudge. When null
+        // (the default) behaviour is byte-for-byte identical to the sky-only reading.
+        natalChart: NatalChart? = null,
     ): List<WeightedCard> {
-        val weights = buildWeightTable(transits, aspects)
+        val natalAspects = natalAspectsFor(transits, natalChart)
+        val weights = buildWeightTable(transits, aspects, natalAspects)
 
         val avgWeight = weights.map { it.second }.average()
         val minWeight = weights.minOf { it.second }
@@ -39,12 +44,15 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
         spread: Spread,
         aspects: List<Aspect> = AspectCalculator.calculate(transits),
         random: Random = Random.Default,
+        // See generateWeightedReading: null (default) reproduces the sky-only spread exactly.
+        natalChart: NatalChart? = null,
     ): List<WeightedCard> {
         require(spread.positions.size <= deck.size) {
             "Spread has ${spread.positions.size} positions but the deck only has ${deck.size} cards"
         }
 
-        val fullWeights = buildWeightTable(transits, aspects)
+        val natalAspects = natalAspectsFor(transits, natalChart)
+        val fullWeights = buildWeightTable(transits, aspects, natalAspects)
         val fullAvg = fullWeights.map { it.second }.average()
         val fullMin = fullWeights.minOf { it.second }
         val fullWeightMap = fullWeights.associate { (card, w, _) -> card to w }
@@ -65,7 +73,12 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
                 val scopedAspects = aspects.filter { aspect ->
                     scopedTransits.any { it.planet == aspect.planet1 || it.planet == aspect.planet2 }
                 }
-                val table = buildWeightTable(scopedTransits, scopedAspects)
+                // Scope natal contacts to the transiting planets in view, mirroring how
+                // same-sky aspects are scoped above.
+                val scopedNatalAspects = natalAspects.filter { na ->
+                    scopedTransits.any { it.planet == na.transiting }
+                }
+                val table = buildWeightTable(scopedTransits, scopedAspects, scopedNatalAspects)
                 Pair(table, table.associate { (card, _, planet) -> card to planet })
             } else {
                 Pair(fullWeights, fullInfluence)
@@ -141,16 +154,70 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
     }
 
     // Builds a per-card weight table: card -> (total weight, top-contributing planet).
+    // natalAspects is empty for a sky-only reading, in which case the natal bonus is
+    // always 0.0 and the table is byte-for-byte identical to the pre-"Your Sky" engine.
     private fun buildWeightTable(
         transits: List<PlanetPosition>,
         aspects: List<Aspect>,
+        natalAspects: List<TransitNatalAspect> = emptyList(),
     ): List<Triple<TarotCard, Double, CelestialBody?>> {
         val planetLookup = transits.associateBy { it.planet }
         return deck.map { card ->
             val (transitWeight, topPlanet) = calculateTransitWeight(card, transits)
             val aspectBonus               = calculateAspectBonus(card, aspects, planetLookup)
-            Triple(card, transitWeight + aspectBonus, topPlanet)
+            val natalBonus                = calculateNatalAspectBonus(card, natalAspects)
+            Triple(card, transitWeight + aspectBonus + natalBonus, topPlanet)
         }
+    }
+
+    /** Computes transit-to-natal contacts once per reading; empty when no chart is given. */
+    private fun natalAspectsFor(
+        transits: List<PlanetPosition>,
+        natalChart: NatalChart?,
+    ): List<TransitNatalAspect> =
+        natalChart?.let { AspectCalculator.calculateTransitNatal(transits, it.positions) } ?: emptyList()
+
+    // ── Transit-to-natal weighting ("Your Sky") ───────────────────────────────
+    //
+    // The real mechanism of practicing astrology is not "what is the sky doing" but
+    // "what is the sky doing TO YOUR CHART". When a transiting planet forms a tight
+    // aspect to a natal planet ("transiting Saturn square natal Sun"), the themes of
+    // BOTH bodies are activated in the querent's life right now. A tarot card ruled by
+    // either of those two planets is therefore especially resonant today, so it earns
+    // an extra pull toward the top of the deck.
+    //
+    // Design constraints (deliberately a nudge, never a takeover):
+    //   • Only cards with a ruling planet (Majors + numbered Minors carry associatedBody)
+    //     receive it. Aces (elemental) and Courts (degree spans) have no single ruler,
+    //     so there is no honest planet to key the natal contact to — they get nothing.
+    //   • Only TIGHT contacts count: the orb must be within half the aspect's normal
+    //     orb (orbFactor >= TIGHT_NATAL_THRESHOLD). A wide, fading transit-to-natal
+    //     aspect is astrologically weak and must not tip the draw.
+    //   • Each contributing contact adds  weightBonus · orbFactor · NATAL_ASPECT_WEIGHT,
+    //     reusing the same per-aspect weightBonus and linear orb falloff as the sky
+    //     aspects, scaled DOWN by NATAL_ASPECT_WEIGHT so the live sky stays primary.
+    //   • The total is capped at MAX_NATAL_BONUS so even a chart lit up with several
+    //     tight contacts only nudges — the ordinary transit weighting still dominates.
+
+    private fun calculateNatalAspectBonus(
+        card: TarotCard,
+        natalAspects: List<TransitNatalAspect>,
+    ): Double {
+        val ruler = card.associatedBody ?: return 0.0
+        if (natalAspects.isEmpty()) return 0.0
+
+        var bonus = 0.0
+        for (aspect in natalAspects) {
+            // A transit-to-natal contact lights up both bodies, so the card resonates
+            // whether its ruler is the transiting planet or the natal one.
+            if (aspect.transiting != ruler && aspect.natal != ruler) continue
+
+            val orbFactor = 1.0 - (aspect.orb / aspect.type.orb)  // 1.0 exact → 0.0 at max orb
+            if (orbFactor < TIGHT_NATAL_THRESHOLD) continue        // ignore wide, weak contacts
+
+            bonus += aspect.type.weightBonus * orbFactor * NATAL_ASPECT_WEIGHT
+        }
+        return bonus.coerceAtMost(MAX_NATAL_BONUS)
     }
 
     // ── Transit weighting ─────────────────────────────────────────────────────
@@ -354,5 +421,25 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
 
         /** <1.0 lifts the middle of the below-average range; 1.0 would be linear. */
         private const val REVERSAL_CURVE_EXPONENT = 0.5
+
+        // ── "Your Sky" transit-to-natal tuning ────────────────────────────────
+        /**
+         * How strongly a tight transit-to-natal contact pulls its card, as a fraction
+         * of the equivalent same-sky aspect bonus. At 0.5 a partile natal conjunction
+         * (weightBonus 2.0) adds ~1.0 — meaningful next to a card's base 1.0 weight, yet
+         * comfortably below the strongest transit contributions (a decan+ruler numbered
+         * match is 3.0), so the live sky stays the dominant signal.
+         */
+        private const val NATAL_ASPECT_WEIGHT = 0.5
+
+        /**
+         * Minimum orb tightness (1.0 = exact, 0.0 = at max orb) for a transit-to-natal
+         * contact to count. 0.5 means the orb must be within half the aspect's normal
+         * allowance — only genuinely close contacts nudge the draw.
+         */
+        private const val TIGHT_NATAL_THRESHOLD = 0.5
+
+        /** Hard ceiling on the summed natal bonus per card, so it can only ever nudge. */
+        private const val MAX_NATAL_BONUS = 1.5
     }
 }

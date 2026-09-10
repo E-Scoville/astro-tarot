@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -20,10 +21,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.astrotarot.ui.ReadingUiState
 
 @Composable
-fun LoadingScreen(state: ReadingUiState, modifier: Modifier = Modifier) {
+fun LoadingScreen(
+    state: ReadingUiState,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val message = when (state) {
         is ReadingUiState.FetchingLocation -> "Locating you on Earth…"
         is ReadingUiState.Calculating      -> "Consulting the stars…"
@@ -58,5 +64,16 @@ fun LoadingScreen(state: ReadingUiState, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(40.dp))
+        // GPS can take up to ~15s; a stuck user should never have to resort to
+        // quitting the app to get out of this screen.
+        TextButton(onClick = onCancel) {
+            Text(
+                text = "CANCEL",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                letterSpacing = 2.sp,
+            )
+        }
     }
 }

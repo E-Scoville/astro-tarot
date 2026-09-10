@@ -4,6 +4,9 @@ import com.astrotarot.engine.domain.model.Aspect
 import com.astrotarot.engine.domain.model.AspectType
 import com.astrotarot.engine.domain.model.CelestialBody
 import com.astrotarot.engine.domain.model.PlanetPosition
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -90,6 +93,12 @@ class FileReadingHistoryStore(
     private val file: File,
 ) : ReadingHistoryStore {
 
+    // Guards the read-modify-write critical sections of save()/delete(): the
+    // per-file write is already atomic (temp file + rename), but without this
+    // the load-filter-writeAll sequence around it is not, and two overlapping
+    // mutations on Dispatchers.IO's multiple threads can race and lose an update.
+    private val mutex = Mutex()
+
     override fun load(): List<ReadingRecord> {
         if (!file.exists()) return emptyList()
         val entries = runCatching {
@@ -159,14 +168,18 @@ class FileReadingHistoryStore(
         positionLabels = o.getValue("positionLabels").jsonArray.map { it.jsonPrimitive.content },
     )
 
-    override fun save(record: ReadingRecord) {
-        // Re-saving the same reading replaces it rather than duplicating it.
-        writeAll(listOf(record) + load().filterNot { it.savedAt == record.savedAt })
+    override fun save(record: ReadingRecord) = runBlocking {
+        mutex.withLock {
+            // Re-saving the same reading replaces it rather than duplicating it.
+            writeAll(listOf(record) + load().filterNot { it.savedAt == record.savedAt })
+        }
     }
 
-    override fun delete(savedAt: Long) {
-        val remaining = load().filterNot { it.savedAt == savedAt }
-        writeAll(remaining)
+    override fun delete(savedAt: Long) = runBlocking {
+        mutex.withLock {
+            val remaining = load().filterNot { it.savedAt == savedAt }
+            writeAll(remaining)
+        }
     }
 
     private fun writeAll(records: List<ReadingRecord>) {

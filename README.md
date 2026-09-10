@@ -1,7 +1,9 @@
 # astro-tarot
 
-An Android tarot app where nothing is random: the positions of the planets at
-the moment of the reading determine which cards appear.
+An Android tarot app that draws from the real sky. Instead of a plain shuffle,
+each card carries a weight derived from the actual positions of the planets
+at the moment (and place) of your reading — the sky sets the odds, not a
+coin flip.
 
 ## How it works
 
@@ -10,11 +12,14 @@ for any place and time (GPS, searched location, or manual coordinates;
 present, historical, or future dates). Each card in the Rider–Waite–Smith deck
 is weighted by its astrological correspondences — ruling planet or sign for
 the Major Arcana, decans for the numbered minors, degree ranges for the
-courts, elements for the aces — plus bonuses from active aspects. Cards are
-then drawn by weighted sample; a card drawn despite low planetary weight
-may arrive reversed — the odds rise the further below average the sky
-weighted it — tagged with the retrograde or tension aspect that best
-explains the resistance.
+courts, elements for the aces — plus bonuses from active aspects.
+
+The reading itself is a **weighted-random draw**: cards favored by the current
+sky are far more likely to be pulled, but the draw is never rigged to a
+single deterministic outcome. A card can still arrive despite low planetary
+weight; the lower its weight, the higher the odds it lands **reversed** — a
+probability roll, tagged with the retrograde planet or tension aspect that
+best explains the resistance.
 
 ## Structure
 
