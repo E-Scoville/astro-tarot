@@ -199,6 +199,11 @@ class MainActivity : ComponentActivity() {
                     InfoScreen(
                         onBack = { showInfo = false },
                         modifier = Modifier.fillMaxSize(),
+                        // Debug-only dev unlock: flip the Full Sky entitlement locally,
+                        // no purchase, to test premium features and their locked states.
+                        showDevTools = BuildConfig.DEBUG,
+                        devUnlocked = fullSkyUnlocked,
+                        onToggleDevUnlock = { billingManager.setEntitlementForTesting(it) },
                     )
                 } else {
                     when (val s = state) {

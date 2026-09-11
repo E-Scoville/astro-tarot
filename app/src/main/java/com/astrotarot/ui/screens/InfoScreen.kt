@@ -1,9 +1,12 @@
 package com.astrotarot.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -11,9 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +32,11 @@ import com.astrotarot.ui.theme.Gold
 fun InfoScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    // Debug-only developer controls. MainActivity passes showDevTools = BuildConfig.DEBUG,
+    // so this whole section is invisible (and inert) in a release build.
+    showDevTools: Boolean = false,
+    devUnlocked: Boolean = false,
+    onToggleDevUnlock: (Boolean) -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -131,6 +142,47 @@ fun InfoScreen(
             fontStyle = FontStyle.Italic,
             lineHeight = 18.sp,
         )
+
+        if (showDevTools) {
+            Spacer(Modifier.height(28.dp))
+            HorizontalDivider(color = Gold.copy(alpha = 0.3f))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "DEVELOPER (debug build)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = Gold,
+                letterSpacing = 1.5.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Full Sky unlocked",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = DimIvory,
+                )
+                Switch(
+                    checked = devUnlocked,
+                    onCheckedChange = onToggleDevUnlock,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Gold,
+                        checkedTrackColor = Gold.copy(alpha = 0.4f),
+                    ),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Toggles the premium entitlement locally, with no purchase, so premium features and their locked states can both be tested. Debug builds only — never present in release.",
+                style = MaterialTheme.typography.bodySmall,
+                color = DimIvory.copy(alpha = 0.6f),
+                fontStyle = FontStyle.Italic,
+                lineHeight = 18.sp,
+            )
+        }
 
         Spacer(Modifier.height(40.dp))
     }

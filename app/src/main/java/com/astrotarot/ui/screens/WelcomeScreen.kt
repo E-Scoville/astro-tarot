@@ -987,12 +987,6 @@ fun WelcomeScreen(
                             Text("  ›", color = DimIvory, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Text(
-                        text = "Arrives around this time each day. It's free — the daily draw always is.",
-                        color = DimIvory.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.labelSmall,
-                        textAlign = TextAlign.Center,
-                    )
                 }
 
                 // Shown only when the reader turned it on but declined the permission.

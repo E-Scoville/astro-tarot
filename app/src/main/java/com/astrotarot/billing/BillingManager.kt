@@ -65,6 +65,19 @@ interface BillingManager {
      * [EntitlementStore]. Returns the resulting entitlement state.
      */
     suspend fun restorePurchases(): Result<Boolean>
+
+    /**
+     * Debug/testing hook: force the Full Sky entitlement on or off WITHOUT a
+     * real purchase, so premium features (deep spreads, uncapped history, Your
+     * Sky, the natal-enriched Daily Sky) can be exercised before the Play
+     * Console product exists. Routes through the same [EntitlementStore] that
+     * backs [fullSkyUnlocked], so the live UI flips immediately.
+     *
+     * This is only ever invoked from a `BuildConfig.DEBUG`-gated developer
+     * control (see InfoScreen); it is never wired to any user-facing surface in
+     * a release build.
+     */
+    fun setEntitlementForTesting(unlocked: Boolean)
 }
 
 /**
@@ -138,5 +151,9 @@ class NoopBillingManager(context: Context) : BillingManager {
         return Result.failure(
             NotImplementedError("BillingManager: real Play Billing integration not wired yet")
         )
+    }
+
+    override fun setEntitlementForTesting(unlocked: Boolean) {
+        entitlementStore.setFullSkyUnlocked(unlocked)
     }
 }

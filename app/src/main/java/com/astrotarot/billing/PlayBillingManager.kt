@@ -46,6 +46,10 @@ class PlayBillingManager(context: Context) : BillingManager {
 
     override val fullSkyUnlocked: StateFlow<Boolean> = entitlementStore.fullSkyUnlocked
 
+    override fun setEntitlementForTesting(unlocked: Boolean) {
+        entitlementStore.setFullSkyUnlocked(unlocked)
+    }
+
     private var billingClient: BillingClient? = null
     private var connecting = false
 
