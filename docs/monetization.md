@@ -1,20 +1,28 @@
 # Monetization plan — Astro Tarot
 
-Status: spec only. Nothing in this document is wired up yet — see
-[Wiring checklist](#wiring-checklist) for exactly what remains. Scaffolding
-that already exists and compiles today:
+Status: wired up and live. Play Billing 7.1.1 is a real dependency, the
+real `PlayBillingManager` implementation is written, and `MainActivity`
+constructs and drives it (connection lifecycle, purchase flow, restore).
+The pieces:
 
 - `app/src/main/java/com/astrotarot/data/EntitlementStore.kt` — persists the
   single boolean entitlement (`fullSkyUnlocked`) via `SharedPreferences`,
   exposed as a `StateFlow<Boolean>`.
 - `app/src/main/java/com/astrotarot/billing/BillingManager.kt` — the
-  `BillingManager` interface and a `NoopBillingManager` stub that mirrors
-  `EntitlementStore` and fails purchase/restore calls with
-  `NotImplementedError` until the real Play Billing integration lands.
+  `BillingManager` interface and a `NoopBillingManager` stub kept around as
+  the rollback path (see its doc comment) if the real integration ever
+  needs to be pulled.
+- `app/src/main/java/com/astrotarot/billing/PlayBillingManager.kt` — the
+  real implementation, backed by `com.android.billingclient:billing-ktx`.
+- `app/src/main/java/com/astrotarot/MainActivity.kt` — the composition
+  root: constructs `PlayBillingManager(applicationContext)`, drives its
+  `startConnection()`/`endConnection()` lifecycle, and wires the spread
+  picker, history cap, and Your Sky section to `fullSkyUnlocked`,
+  `purchaseFullSky()`, and `restorePurchases()`.
 
-Neither file imports `com.android.billingclient.*`. That dependency is not
-in `app/build.gradle.kts` yet (see checklist) — these two files exist so the
-real integration is a drop-in later, not a rewrite.
+The gate covers three things now, not two: the two premium spreads, the
+uncapped history window, and (new) the "Your Sky" premium natal layer — see
+[Free vs. premium gate](#free-vs-premium-gate) below.
 
 ## Recommended model: one-time unlock, not a subscription
 
@@ -81,6 +89,20 @@ spreads defined in `engine/src/main/kotlin/com/astrotarot/engine/domain/model/Sp
 - **Twelve Houses** spread.
 - **Uncapped history**: every saved reading remains visible and restorable,
   not just the recent window.
+- **Your Sky**: the premium natal layer (see `NatalStore` and the
+  "Your Sky" section of `WelcomeScreen`) that weights a reading's draw
+  against the reader's own birth chart. It sits behind the same
+  `fullSkyUnlocked` gate as the two premium spreads — while locked, its
+  only tap routes to the unlock flow, same as a locked spread.
+
+  Your Sky is bundled into Full Sky rather than sold or gated separately
+  because it's the compounding anchor for the unlock: spreads and history
+  depth are "more of the same good thing," but Your Sky changes what every
+  future reading *is* — once a reader has entered their birth data, every
+  reading they take afterward (free or premium spread alike) is richer for
+  having unlocked it. That makes the one-time purchase pay off more over
+  time rather than being a single flat upgrade, without introducing a
+  second purchase decision or a subscription.
 
 ### Date range: not gated (decision)
 An earlier draft of this doc proposed capping the free date range to a
@@ -168,49 +190,41 @@ manipulative monetization is common and does real harm:
 
 ## Wiring checklist
 
-Everything below is **not done yet** — this is the concrete punch list for
-the agent/session that wires real billing in:
+All of the following is **done**:
 
-1. **Add the dependency.** In `app/build.gradle.kts`, add
-   `implementation(libs.play.billing.ktx)` (or the equivalent direct
-   coordinate, `com.android.billingclient:billing-ktx:7.x`) plus the
-   matching entry in the version catalog (`gradle/libs.versions.toml`).
-   This file and `EntitlementStore.kt`/`BillingManager.kt` deliberately do
-   not touch that file — it's owned by whichever agent/session manages
-   dependencies.
-2. **Write `PlayBillingManager`** (real implementation of the
-   `BillingManager` interface in
-   `app/src/main/java/com/astrotarot/billing/BillingManager.kt`), following
-   the five-step TODO already written inline in `purchaseFullSky()` and the
-   three-step TODO in `restorePurchases()`: BillingClient init +
-   `startConnection()`/`endConnection()` lifecycle, `queryProductDetails`
-   for the one-time product, `launchBillingFlow`, acknowledge via
-   `acknowledgePurchase`, and persist via
-   `EntitlementStore.setFullSkyUnlocked(true)`.
+1. ~~Add the dependency.~~ **Done.** `app/build.gradle.kts` depends on Play
+   Billing 7.1.1 (`com.android.billingclient:billing-ktx`), via the version
+   catalog entry in `gradle/libs.versions.toml`.
+2. ~~Write `PlayBillingManager`.~~ **Done.**
+   `app/src/main/java/com/astrotarot/billing/PlayBillingManager.kt` is the
+   real implementation of the `BillingManager` interface: BillingClient
+   init + `startConnection()`/`endConnection()` lifecycle,
+   `queryProductDetails` for the one-time product, `launchBillingFlow`,
+   acknowledgement via `acknowledgePurchase`, and persistence via
+   `EntitlementStore.setFullSkyUnlocked(true)`. `NoopBillingManager` in
+   `BillingManager.kt` remains in the codebase as the rollback path, not as
+   the active implementation.
 3. **Create the managed product in Play Console**: a one-time (in-app,
    non-consumable) product for "Full Sky," priced per the
    [Pricing](#pricing) section above, with the introductory price schedule
    configured for the launch window. Record its product id somewhere both
    this doc and `PlayBillingManager` can reference (e.g. as a constant next
-   to the `BillingManager` interface).
-4. **Swap the composition root.** Wherever the app currently constructs
-   `NoopBillingManager(context)`, construct `PlayBillingManager(context)`
-   instead, and call `startConnection()`/`endConnection()` from an
-   appropriate lifecycle owner (e.g. `MainActivity.onCreate`/`onDestroy`,
-   alongside the existing `SoundManager` lifecycle wiring in
-   `app/src/main/java/com/astrotarot/MainActivity.kt`).
-5. **Gate the spread picker.** In the spread-selection UI (currently in
-   `app/src/main/java/com/astrotarot/ui/screens/ReadingScreen.kt` /
-   `WelcomeScreen`), read `BillingManager.fullSkyUnlocked` (or
-   `EntitlementStore.fullSkyUnlocked` directly) and disable/badge the Seven
-   Planets and Twelve Houses spread options when it's `false`, routing to
-   `purchaseFullSky(activity)` on tap.
-6. **Gate the history cap.** In the history list (fed by
-   `ReadingHistoryStore`/`FileReadingHistoryStore` in
-   `app/src/main/java/com/astrotarot/data/ReadingHistoryStore.kt`), apply
-   the rolling-recent-window display cap when `fullSkyUnlocked` is `false`,
-   and lift it immediately (no re-fetch of underlying data needed — the
-   store is already uncapped) once it becomes `true`.
+   to the `BillingManager` interface). (Store-side setup — not tracked by
+   this repo's build.)
+4. ~~Swap the composition root.~~ **Done.**
+   `app/src/main/java/com/astrotarot/MainActivity.kt` constructs
+   `PlayBillingManager(applicationContext)` and drives
+   `startConnection()`/`endConnection()` from its lifecycle, alongside the
+   existing `SoundManager` lifecycle wiring.
+5. ~~Gate the spread picker.~~ **Done.** `WelcomeScreen`'s
+   `SpreadPickerDialog` reads `fullSkyUnlocked` and disables/badges the
+   Seven Planets and Twelve Houses spread options when it's `false`,
+   routing to `purchaseFullSky(activity)` on tap.
+6. ~~Gate the history cap.~~ **Done.** `WelcomeScreen` applies the
+   rolling-recent-window (`FREE_HISTORY_WINDOW`) display cap over
+   `ReadingHistoryStore`/`FileReadingHistoryStore` history when
+   `fullSkyUnlocked` is `false`, and lifts it immediately once it becomes
+   `true`.
 7. ~~Gate the date range picker~~ — **done, deliberately, by not gating it.**
    `showDateTimePicker()` in
    `app/src/main/java/com/astrotarot/ui/screens/WelcomeScreen.kt` casts for
@@ -218,9 +232,14 @@ the agent/session that wires real billing in:
    [Date range: not gated (decision)](#date-range-not-gated-decision) above
    before reintroducing this — the marketing copy would need to change
    first.
-8. **Add a "Restore purchases" affordance** near the paywall UI, wired to
+8. ~~Add a "Restore purchases" affordance~~ — **done.** Reachable near the
+   paywall UI in `WelcomeScreen`, wired to
    `BillingManager.restorePurchases()`.
-9. **Test purchase flows** with Play Console's license testing /
-   sandboxed test accounts before shipping, including the cancel path and
-   the offline-restore-must-not-revoke case called out in
-   [Ethical guardrails](#ethical-guardrails).
+9. ~~Gate "Your Sky."~~ **Done.** The premium natal layer (see
+   [Free vs. premium gate](#free-vs-premium-gate)) is gated behind
+   `fullSkyUnlocked` exactly like the two premium spreads.
+10. **Test purchase flows** with Play Console's license testing /
+    sandboxed test accounts before shipping, including the cancel path and
+    the offline-restore-must-not-revoke case called out in
+    [Ethical guardrails](#ethical-guardrails). (Ongoing — retest before each
+    release that touches billing.)

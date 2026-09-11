@@ -757,7 +757,8 @@ private fun CardDetailDialog(
 
 @Composable
 private fun PlanetInfluenceLabel(wc: WeightedCard) {
-    val planet   = wc.primaryInfluence ?: return
+    // Surface the reveal whenever the sky OR the reader's own chart has something to say.
+    val planet   = wc.primaryInfluence ?: wc.natalContact?.transiting ?: return
     val headline = influenceHeadline(wc) ?: return
 
     var showLore by remember { mutableStateOf(false) }
@@ -768,16 +769,22 @@ private fun PlanetInfluenceLabel(wc: WeightedCard) {
 
     // This is the signature "why this card" payoff: the sky pulled this
     // specific card, made unmissable and shareable via the SHARE action below.
+    // With a natal chart in play the subtitle names the actual birth-chart contact,
+    // so a paid "Your Sky" reading visibly differs from a free one.
     val accentColor = if (wc.reversed) TensionRose else Gold
-    val subtitle = if (wc.reversed) {
-        when (wc.reversalMarker) {
+    val natal = wc.natalContact
+    val subtitle = when {
+        natal != null -> {
+            val natalName = natal.natal.name.lowercase().replaceFirstChar { it.uppercase() }
+            "transiting ${natal.type.label.lowercase()} to your natal $natalName — weighted by Your Sky"
+        }
+        wc.reversed -> when (wc.reversalMarker) {
             "℞"  -> "retrograde — resisting this card's emergence"
             "□"  -> "in square tension — this card appears against its current"
             "☍"  -> "in opposition — this card appears under resistance"
             else -> "in tension — this card appears against the current sky"
         }
-    } else {
-        "strongest planetary influence in this reading"
+        else -> "strongest planetary influence in this reading"
     }
 
     Column(

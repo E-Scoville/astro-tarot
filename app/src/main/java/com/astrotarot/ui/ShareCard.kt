@@ -48,15 +48,41 @@ private fun adjectiveForMarker(marker: String?): String = when (marker) {
     else -> "tension-crossed"
 }
 
+private fun planetTitleCase(planet: CelestialBody): String =
+    planet.name.lowercase().replaceFirstChar { it.uppercase() }
+
 /**
- * The prominent one-line "why this card" payoff, e.g. "☿ Mercury retrograde
- * pulled this card". Returns null when the engine didn't attach a primary
- * influence to this card.
+ * The prominent one-line "why this card" payoff.
+ *
+ * Sky-only (free) reading, e.g. "☿ Mercury retrograde pulled this card".
+ *
+ * "Your Sky" (natal) reading — when the card carries a transit-to-natal contact, the
+ * payoff becomes personal and the natal chart is finally visible at the moment it paid
+ * for it, e.g. "☿ Mercury retrograde, crossing your natal Moon" (or the upright
+ * "☿ Mercury, crossing your natal Moon"). The named planet is the one already driving
+ * the card; the natal body is the birth-chart planet it is contacting right now.
+ *
+ * Returns null only when the engine attached neither a primary influence nor a natal
+ * contact to this card.
  */
 fun influenceHeadline(wc: WeightedCard): String? {
-    val planet = wc.primaryInfluence ?: return null
+    val natal = wc.natalContact
+    val planet = wc.primaryInfluence ?: natal?.transiting ?: return null
     val glyph = SHARE_PLANET_GLYPHS[planet] ?: ""
-    val name = planet.name.lowercase().replaceFirstChar { it.uppercase() }
+    val name = planetTitleCase(planet)
+
+    if (natal != null) {
+        val natalName = planetTitleCase(natal.natal)
+        // Only qualify with the reversed adjective when the named planet is the actual
+        // resisting influence (a genuine reversal), so the fallback path reads cleanly.
+        return if (wc.reversed && wc.primaryInfluence != null) {
+            "$glyph $name ${adjectiveForMarker(wc.reversalMarker)}, crossing your natal $natalName"
+        } else {
+            "$glyph $name, crossing your natal $natalName"
+        }
+    }
+
+    // Sky-only headline (unchanged when there's no natal contact).
     return if (wc.reversed) {
         "$glyph $name ${adjectiveForMarker(wc.reversalMarker)} pulled this card"
     } else {

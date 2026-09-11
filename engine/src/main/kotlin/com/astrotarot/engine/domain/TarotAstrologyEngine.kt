@@ -28,7 +28,7 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
         val influenceMap = weights.associate { (card, _, planet) -> card to planet }
         return drawn.map { (card, weight) ->
             toWeightedCard(card, weight, rollReversed(weight, avgWeight, minWeight, random),
-                influenceMap, transits, aspects)
+                influenceMap, transits, aspects, natalAspects)
         }
     }
 
@@ -69,7 +69,7 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
                 else                    -> emptyList()
             }
 
-            val (weights, influenceMap) = if (scopedTransits.isNotEmpty()) {
+            val (weights, influenceMap, posNatalAspects) = if (scopedTransits.isNotEmpty()) {
                 val scopedAspects = aspects.filter { aspect ->
                     scopedTransits.any { it.planet == aspect.planet1 || it.planet == aspect.planet2 }
                 }
@@ -79,9 +79,9 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
                     scopedTransits.any { it.planet == na.transiting }
                 }
                 val table = buildWeightTable(scopedTransits, scopedAspects, scopedNatalAspects)
-                Pair(table, table.associate { (card, _, planet) -> card to planet })
+                Triple(table, table.associate { (card, _, planet) -> card to planet }, scopedNatalAspects)
             } else {
-                Pair(fullWeights, fullInfluence)
+                Triple(fullWeights, fullInfluence, natalAspects)
             }
 
             // Every weight table spans the full deck, so with positions <= deck
@@ -96,7 +96,7 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
             // Reversal is judged against the full sky, not the scoped table, so
             // the odds are uniform across positions regardless of binding.
             val reversed = rollReversed(fullWeightMap[card] ?: weight, fullAvg, fullMin, random)
-            result += toWeightedCard(card, weight, reversed, influenceMap, transits, aspects)
+            result += toWeightedCard(card, weight, reversed, influenceMap, transits, aspects, posNatalAspects)
         }
 
         return result
@@ -137,6 +137,9 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
 
     // Attaches the reveal metadata to a drawn card: upright cards carry the
     // planet that called them; reversed cards carry the resisting influence.
+    // Either way, when a natal chart was in play the card also carries the single
+    // transit-to-natal contact that drove its natal weighting, so the reveal can
+    // say "…crossing your natal Moon" and a paid reading visibly differs.
     private fun toWeightedCard(
         card: TarotCard,
         weight: Double,
@@ -144,13 +147,53 @@ class TarotAstrologyEngine(private val deck: List<TarotCard>) {
         influenceMap: Map<TarotCard, CelestialBody?>,
         transits: List<PlanetPosition>,
         aspects: List<Aspect>,
+        natalAspects: List<TransitNatalAspect> = emptyList(),
     ): WeightedCard = if (reversed) {
         val (rPlanet, rMarker) = findReversalInfluence(card, transits, aspects)
         WeightedCard(card, weight, reversed = true,
-            primaryInfluence = rPlanet, reversalMarker = rMarker)
+            primaryInfluence = rPlanet, reversalMarker = rMarker,
+            natalContact = strongestNatalContact(card, natalAspects, rPlanet))
     } else {
+        val planet = influenceMap[card]
         WeightedCard(card, weight, reversed = false,
-            primaryInfluence = influenceMap[card])
+            primaryInfluence = planet,
+            natalContact = strongestNatalContact(card, natalAspects, planet))
+    }
+
+    /**
+     * The single transit-to-natal contact to surface for this card in the reveal —
+     * the same contact that drove its natal weighting bonus (see [calculateNatalAspectBonus]).
+     *
+     * Qualifies exactly as the bonus does: the card must have a ruling planet, and the
+     * contact must involve that ruler (as the transiting OR the natal body) and be TIGHT
+     * (orbFactor >= [TIGHT_NATAL_THRESHOLD]). Among those, [preferredTransiting] — the
+     * planet the reveal already names (the card's primary influence) — is chosen when it
+     * appears, so the wording "<planet> … crossing your natal <body>" stays coherent;
+     * otherwise the strongest contact by the same weight·orb measure the bonus uses.
+     *
+     * Returns null for a sky-only reading (empty [natalAspects]), an unruled card
+     * (Aces/Courts), or when no contact is tight enough to have nudged the draw.
+     */
+    private fun strongestNatalContact(
+        card: TarotCard,
+        natalAspects: List<TransitNatalAspect>,
+        preferredTransiting: CelestialBody?,
+    ): TransitNatalAspect? {
+        val ruler = card.associatedBody ?: return null
+        if (natalAspects.isEmpty()) return null
+
+        fun strength(a: TransitNatalAspect) = a.type.weightBonus * (1.0 - a.orb / a.type.orb)
+
+        val qualifying = natalAspects.filter { aspect ->
+            (aspect.transiting == ruler || aspect.natal == ruler) &&
+                (1.0 - aspect.orb / aspect.type.orb) >= TIGHT_NATAL_THRESHOLD
+        }
+        if (qualifying.isEmpty()) return null
+
+        val preferred = preferredTransiting
+            ?.let { p -> qualifying.filter { it.transiting == p } }
+            ?.takeIf { it.isNotEmpty() }
+        return (preferred ?: qualifying).maxByOrNull { strength(it) }
     }
 
     // Builds a per-card weight table: card -> (total weight, top-contributing planet).

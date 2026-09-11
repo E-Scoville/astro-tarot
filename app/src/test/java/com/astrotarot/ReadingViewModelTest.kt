@@ -6,6 +6,7 @@ import com.astrotarot.data.ReadingHistoryStore
 import com.astrotarot.data.ReadingRecord
 import com.astrotarot.data.SavedCard
 import com.astrotarot.engine.data.FULL_DECK
+import com.astrotarot.engine.domain.model.NatalChart
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
 import com.astrotarot.engine.domain.model.WeightedCard
@@ -15,12 +16,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -66,6 +69,9 @@ class ReadingViewModelTest {
     private class FakeReadingBuilder : ReadingBuilder {
         var buildError: Exception? = null
         var lastBuildArgs: List<Any>? = null
+        /** Captured by the 5-arg overload; distinguishes "never called" from "called with null". */
+        var lastNatalChart: NatalChart? = null
+        var natalChartCaptured = false
 
         private fun success(lat: Double, lon: Double, ts: Long, spread: Spread) =
             ReadingUiState.Success(
@@ -81,6 +87,17 @@ class ReadingViewModelTest {
             return success(lat, lon, timestamp, spread)
         }
 
+        // Overridden (rather than relying on the interface's default delegation) so
+        // tests can observe exactly what natal chart the ViewModel forwards at draw time.
+        override fun build(
+            lat: Double, lon: Double, timestamp: Long, spread: Spread,
+            natalChart: NatalChart?,
+        ): ReadingUiState.Success {
+            natalChartCaptured = true
+            lastNatalChart = natalChart
+            return build(lat, lon, timestamp, spread)
+        }
+
         override fun restore(record: ReadingRecord): ReadingUiState.Success =
             success(record.lat, record.lon, record.timestamp, Spreads.byId(record.spreadId))
                 .copy(savedAt = record.savedAt)
@@ -90,12 +107,15 @@ class ReadingViewModelTest {
         location: FakeLocationProvider = FakeLocationProvider(),
         history: FakeHistoryStore = FakeHistoryStore(),
         builder: FakeReadingBuilder = FakeReadingBuilder(),
+        computeDispatcher: kotlinx.coroutines.CoroutineDispatcher = dispatcher,
+        natalChartProvider: () -> NatalChart? = { null },
     ) = ReadingViewModel(
-        locationProvider  = location,
-        historyStore      = history,
-        readingBuilder    = builder,
-        computeDispatcher = dispatcher,
-        ioDispatcher      = dispatcher,
+        locationProvider   = location,
+        historyStore       = history,
+        readingBuilder     = builder,
+        computeDispatcher  = computeDispatcher,
+        ioDispatcher       = dispatcher,
+        natalChartProvider = natalChartProvider,
     )
 
     private fun sampleRecord() = ReadingRecord(
@@ -309,5 +329,125 @@ class ReadingViewModelTest {
         assertEquals(1720000000000L, (state as ReadingUiState.Success).timestamp)
         assertEquals(Spreads.ANGLES, state.spread)
         assertEquals(1, history.records.size)   // restore did not append
+    }
+
+    // ── cancel() ─────────────────────────────────────────────────────────────
+
+    @Test
+    fun `cancel while Idle is a safe no-op`() = runTest(dispatcher) {
+        val vm = viewModel()
+        assertTrue(vm.state.value is ReadingUiState.Idle)
+
+        vm.cancel()
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(vm.state.value is ReadingUiState.Idle)
+    }
+
+    @Test
+    fun `cancel during FetchingLocation stops the job and returns to Idle`() = runTest(dispatcher) {
+        val location = FakeLocationProvider().apply { gate = CompletableDeferred() }
+        val vm = viewModel(location = location)
+
+        vm.startReading()
+        testScheduler.runCurrent()
+        assertTrue(vm.state.value is ReadingUiState.FetchingLocation)
+
+        vm.cancel()
+
+        assertTrue("cancel() must synchronously return to Idle", vm.state.value is ReadingUiState.Idle)
+        testScheduler.advanceUntilIdle()
+        assertTrue("nothing left to run cancel forward into", vm.state.value is ReadingUiState.Idle)
+    }
+
+    @Test
+    fun `a cancelled reading does not later overwrite Idle with a stale Success`() = runTest(dispatcher) {
+        val location = FakeLocationProvider().apply { gate = CompletableDeferred() }
+        val builder = FakeReadingBuilder()
+        val vm = viewModel(location = location, builder = builder)
+
+        vm.startReading()
+        testScheduler.runCurrent()
+        assertTrue(vm.state.value is ReadingUiState.FetchingLocation)
+
+        vm.cancel()
+        assertTrue(vm.state.value is ReadingUiState.Idle)
+
+        // Release the in-flight GPS fetch *after* cancelling: if cancellation were not
+        // wired through the job, this would let the old coroutine resume and clobber
+        // Idle with a Success built from a location fetch the user already backed out of.
+        location.gate!!.complete(Unit)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(
+            "a cancelled fetch must never overwrite Idle with a stale reading",
+            vm.state.value is ReadingUiState.Idle,
+        )
+        assertEquals(
+            "the builder must never have run for a cancelled reading",
+            null, builder.lastBuildArgs,
+        )
+    }
+
+    @Test
+    fun `cancel during Calculating stops the job before the reading is built`() = runTest(dispatcher) {
+        // A separate, independently-controlled scheduler stands in for the compute
+        // dispatcher so the coroutine can be parked mid-Calculating: FakeReadingBuilder.build
+        // is a plain (non-suspend) function, so the only genuine suspension point available
+        // to catch this state is the dispatcher hop into withContext(computeDispatcher) —
+        // which only resumes once THIS scheduler is advanced, not the shared test scheduler.
+        val computeScheduler = TestCoroutineScheduler()
+        val computeDispatcher = StandardTestDispatcher(computeScheduler)
+        val builder = FakeReadingBuilder()
+        val vm = viewModel(builder = builder, computeDispatcher = computeDispatcher)
+
+        vm.startReadingAt(51.5, -0.1, timestamp = 9L, spread = Spreads.HOUSES)
+        testScheduler.runCurrent()
+        assertTrue(
+            "should be parked waiting to hop onto the compute dispatcher",
+            vm.state.value is ReadingUiState.Calculating,
+        )
+
+        vm.cancel()
+        assertTrue(vm.state.value is ReadingUiState.Idle)
+
+        // Let the compute dispatcher (and then the main scheduler) run to completion.
+        // Cancellation must win: the build must never land a Success over Idle.
+        computeScheduler.advanceUntilIdle()
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(
+            "cancelling during Calculating must not let a late build overwrite Idle",
+            vm.state.value is ReadingUiState.Idle,
+        )
+    }
+
+    // ── natalChartProvider forwarding ───────────────────────────────────────
+
+    @Test
+    fun `a natal chart from the provider is forwarded to the builder`() = runTest(dispatcher) {
+        val chart = NatalChart(positions = emptyList())
+        val builder = FakeReadingBuilder()
+        val vm = viewModel(builder = builder, natalChartProvider = { chart })
+
+        vm.startReadingAt(0.0, 0.0, timestamp = 1L, spread = Spreads.SINGLE)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(vm.state.value is ReadingUiState.Success)
+        assertTrue("the 5-arg build overload must be used", builder.natalChartCaptured)
+        assertEquals(chart, builder.lastNatalChart)
+    }
+
+    @Test
+    fun `a null natal chart from the provider is forwarded as null, not omitted`() = runTest(dispatcher) {
+        val builder = FakeReadingBuilder()
+        val vm = viewModel(builder = builder, natalChartProvider = { null })
+
+        vm.startReadingAt(0.0, 0.0, timestamp = 1L, spread = Spreads.SINGLE)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(vm.state.value is ReadingUiState.Success)
+        assertTrue("the 5-arg build overload must be used", builder.natalChartCaptured)
+        assertNull(builder.lastNatalChart)
     }
 }

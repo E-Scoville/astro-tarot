@@ -6,14 +6,13 @@ import com.astrotarot.data.EntitlementStore
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Seam between the app and whatever billing SDK eventually sells the "Full
- * Sky" one-time unlock (see docs/monetization.md for the product/pricing
- * plan). Nothing in this file references a billing SDK: the interface is
- * written against Android + Kotlin stdlib only, so it compiles today even
- * though `com.android.billingclient:billing-ktx` is not yet a project
- * dependency. When that dependency is added, [PlayBillingManager] (not yet
- * written) drops in as the real implementation and every call site here
- * stays untouched.
+ * Seam between the app and the billing SDK that sells the "Full Sky"
+ * one-time unlock (see docs/monetization.md for the product/pricing plan).
+ * Nothing in this file references a billing SDK: the interface is written
+ * against Android + Kotlin stdlib only. The real implementation,
+ * [PlayBillingManager] (in `PlayBillingManager.kt`), is written and is what
+ * `MainActivity` constructs and drives today; this interface is what keeps
+ * that concrete implementation swappable at every call site.
  *
  * Call sites should depend on this interface, never on a concrete
  * implementation, so swapping [NoopBillingManager] for the real thing is a
@@ -69,16 +68,19 @@ interface BillingManager {
 }
 
 /**
- * Stub [BillingManager] used until the real Play Billing integration is
- * wired in. It never talks to any store: it simply mirrors whatever is
- * already recorded in [EntitlementStore], and [purchaseFullSky] /
- * [restorePurchases] both fail with [NotImplementedError] rather than
+ * Stub [BillingManager], superseded by [PlayBillingManager] as the
+ * implementation the app actually constructs (see `MainActivity`). Kept
+ * around as the rollback path: it never talks to any store, simply mirrors
+ * whatever is already recorded in [EntitlementStore], and [purchaseFullSky]
+ * / [restorePurchases] both fail with [NotImplementedError] rather than
  * silently granting or denying entitlement.
  *
- * This keeps the app buildable and the gate call sites (spread picker,
- * history cap — see docs/monetization.md) writable against the real
- * interface today, with a single, obvious point of failure if something
- * tries to actually charge money before the real integration lands.
+ * If the real integration ever needs to be pulled, swapping the
+ * composition root back to this class keeps the app buildable and the gate
+ * call sites (spread picker, history cap, Your Sky — see
+ * docs/monetization.md) working against the same interface, with a single,
+ * obvious point of failure if something tries to actually charge money
+ * while this stub is active.
  */
 class NoopBillingManager(context: Context) : BillingManager {
 

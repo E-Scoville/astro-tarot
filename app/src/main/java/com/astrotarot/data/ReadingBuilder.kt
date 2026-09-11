@@ -51,6 +51,9 @@ object EngineReadingBuilder : ReadingBuilder {
         val astro   = LocalEphemerisCalculator.calculate(lat, lon, timestamp)
         val aspects = AspectCalculator.calculate(astro.positions)
         // A null chart leaves the engine on its sky-only path (identical to before).
+        // When a chart IS supplied, each WeightedCard carries its natalContact (the
+        // transit-to-natal aspect that drove its weighting), which rides straight into
+        // ReadingUiState.Success.reading below for the "…crossing your natal Moon" reveal.
         val reading = engine.generateSpreadReading(
             astro.positions, spread, aspects = aspects, natalChart = natalChart,
         )

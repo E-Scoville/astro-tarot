@@ -43,18 +43,34 @@ class SoundManager(context: Context) {
     // thread in playFlip()/playReveal() — needs a thread-safe backing structure.
     private val ready    = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
-    // ── MediaPlayer for ambient drone ─────────────────────────────────────────
+    // Rolling reveal-chime voice count, used to taper gain when many reveals fire
+    // close together (12-card spreads) so they don't sum into a muddy wash.
+    // Accessed only from the UI thread (playReveal() call sites), no locking needed.
+    private var recentRevealCount = 0
+    private var recentRevealWindowStartMs = 0L
 
-    private var dronePlayer: MediaPlayer? = null
+    // ── MediaPlayer for ambient bed ───────────────────────────────────────────
+    //
+    // The old procedural "crystal bowl" synth drone (generateDronePcm, below) sounded
+    // harsh and is retired in favor of a bundled open-license audio file played on
+    // loop, if one has been added to res/raw. Looked up by resource name via
+    // getIdentifier so this compiles and safely no-ops before any file exists —
+    // see docs/sound-plan.md for source candidates and file placement instructions.
+
+    private var ambientPlayer: MediaPlayer? = null
 
     var muted = false
         set(value) {
             field = value
-            if (value) dronePlayer?.pause() else dronePlayer?.start()
+            if (value) ambientPlayer?.pause() else ambientPlayer?.start()
         }
 
     companion object {
-        private const val DRONE_VOL = 0.65f
+        private const val AMBIENT_VOL = 0.35f
+        private const val AMBIENT_RES_NAME = "ambient_bed"
+        private const val REVEAL_STACK_WINDOW_MS = 900L
+        private const val REVEAL_MAX_TAPERED_GAIN = 0.75f
+        private const val REVEAL_MIN_GAIN = 0.30f
     }
 
     // ── Initialisation ────────────────────────────────────────────────────────
@@ -67,7 +83,6 @@ class SoundManager(context: Context) {
             val cacheDir   = appContext.cacheDir
             val flipFile   = File(cacheDir, "snd_flip.wav")
             val revealFile = File(cacheDir, "snd_reveal.wav")
-            val droneFile  = File(cacheDir, "snd_drone.wav")
 
             writeWav(flipFile,   generateFlipPcm())
             writeWav(revealFile, generateRevealPcm())
@@ -75,39 +90,80 @@ class SoundManager(context: Context) {
             flipId   = pool.load(flipFile.absolutePath,   1)
             revealId = pool.load(revealFile.absolutePath, 1)
 
-            // Drone disabled — pending redesign
-            // withContext(Dispatchers.Main) { startDronePlayer(droneFile) }
+            // Old synth-drone WAV generation is left disabled internally (see
+            // generateDronePcm below) — no longer written or loaded. Ambient bed is
+            // now a bundled res/raw file, set up on the main thread since MediaPlayer
+            // resource loading needs a Context and is cheap (no PCM synthesis).
+            withContext(Dispatchers.Main) { startAmbientPlayerIfPresent() }
         }
     }
 
     // ── Public playback API ───────────────────────────────────────────────────
 
-    fun playFlip()   { if (!muted && flipId   in ready) pool.play(flipId,   0.60f, 0.60f, 1, 0, 1.0f) }
-    fun playReveal() { if (!muted && revealId in ready) pool.play(revealId, 0.75f, 0.75f, 1, 0, 1.0f) }
+    fun playFlip() { if (!muted && flipId in ready) pool.play(flipId, 0.60f, 0.60f, 1, 0, 1.0f) }
 
-    fun pauseDrone()  { dronePlayer?.pause() }
-    fun resumeDrone() { if (!muted) dronePlayer?.start() }
+    fun playReveal() {
+        if (muted || revealId !in ready) return
+        val gain = tapedRevealGain()
+        pool.play(revealId, gain, gain, 1, 0, 1.0f)
+    }
+
+    fun pauseDrone()  { ambientPlayer?.pause() }
+    fun resumeDrone() { if (!muted) ambientPlayer?.start() }
 
     fun release() {
         scope.cancel()
         pool.release()
-        dronePlayer?.apply { stop(); release() }
-        dronePlayer = null
+        ambientPlayer?.apply { stop(); release() }
+        ambientPlayer = null
     }
 
-    // ── MediaPlayer setup ─────────────────────────────────────────────────────
+    // ── Reveal chime stacking mitigation ──────────────────────────────────────
+    //
+    // On large spreads (e.g. 12 cards) reveal chimes can fire in quick succession,
+    // and with SoundPool mixing multiple full-gain 528 Hz chimes on top of each
+    // other, the result sums into a muddy wash around ~68% combined amplitude.
+    // We taper per-call gain down as more reveals land within a short rolling
+    // window, so a burst of reveals settles into a softer, cleaner blend instead
+    // of each one fighting for the same headroom.
+    private fun tapedRevealGain(): Float {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - recentRevealWindowStartMs > REVEAL_STACK_WINDOW_MS) {
+            recentRevealWindowStartMs = now
+            recentRevealCount = 0
+        }
+        recentRevealCount += 1
+        // 1st chime in a window plays at full gain; each additional near-simultaneous
+        // chime steps down, floored so quiet reveals are still audible.
+        val step = (REVEAL_MAX_TAPERED_GAIN - REVEAL_MIN_GAIN) / 6f
+        val gain = REVEAL_MAX_TAPERED_GAIN - step * (recentRevealCount - 1)
+        return gain.coerceIn(REVEAL_MIN_GAIN, REVEAL_MAX_TAPERED_GAIN)
+    }
 
-    private fun startDronePlayer(file: File) {
-        dronePlayer = MediaPlayer().apply {
-            java.io.FileInputStream(file).use { fis -> setDataSource(fis.fd) }
-            isLooping = true
-            setVolume(DRONE_VOL, DRONE_VOL)
-            setOnPreparedListener { it.start() }
-            setOnErrorListener { _, what, extra ->
-                android.util.Log.e("SoundManager", "drone MediaPlayer error what=$what extra=$extra")
-                false
+    // ── MediaPlayer setup — ambient bed from res/raw (bundled file, optional) ──
+
+    private fun startAmbientPlayerIfPresent() {
+        val resId = appContext.resources.getIdentifier(
+            AMBIENT_RES_NAME, "raw", appContext.packageName
+        )
+        if (resId == 0) {
+            // No ambient_bed.* file has been added to res/raw yet — no-op by design.
+            // See docs/sound-plan.md for candidate sources and placement instructions.
+            return
+        }
+        try {
+            ambientPlayer = MediaPlayer.create(appContext, resId)?.apply {
+                isLooping = true
+                setVolume(AMBIENT_VOL, AMBIENT_VOL)
+                setOnErrorListener { _, what, extra ->
+                    android.util.Log.e("SoundManager", "ambient MediaPlayer error what=$what extra=$extra")
+                    false
+                }
+                if (!muted) start()
             }
-            prepareAsync()
+        } catch (e: Exception) {
+            android.util.Log.e("SoundManager", "failed to start ambient bed player", e)
+            ambientPlayer = null
         }
     }
 

@@ -76,6 +76,12 @@ data class WeightedCard(
     val primaryInfluence: CelestialBody? = null,
     // Non-null only for reversed cards: "℞", "□", or "☍" indicating the flavour of resistance.
     val reversalMarker: String? = null,
+    // "Your Sky": the single strongest transit-to-natal contact involving this card's
+    // ruling planet — the very contact that drove its natal weighting bonus. This is what
+    // makes a paid natal reading visibly differ from a free one ("…crossing your natal
+    // Moon"). Null for a sky-only reading, or when the card has no ruling planet or no
+    // qualifying (tight enough) contact.
+    val natalContact: TransitNatalAspect? = null,
 )
 
 enum class AspectType(

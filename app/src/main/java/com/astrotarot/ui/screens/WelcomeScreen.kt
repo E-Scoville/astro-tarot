@@ -748,8 +748,21 @@ fun WelcomeScreen(
                 Spacer(Modifier.height(8.dp))
 
                 if (!fullSkyUnlocked) {
-                    // Premium gate — the only tap here routes to the unlock flow,
-                    // consistent with how locked spreads and hidden history behave.
+                    // Premium gate — an honest preview of what natal weighting actually
+                    // does, so the locked upsell shows its value instead of a bare lock.
+                    // The only tap here still routes to the unlock flow, consistent with
+                    // how locked spreads and hidden history behave.
+                    Text(
+                        "Unlock to weigh each reading against your own birth chart — so a card " +
+                            "can arrive because Saturn is crossing your natal Sun right now, not " +
+                            "just because it's in today's sky. Each card then shows the contact " +
+                            "that drew it.",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Spacer(Modifier.height(6.dp))
                     TextButton(onClick = onUnlockRequested) {
                         Text(
                             "🔒  Unlock the Full Sky to read against your chart",

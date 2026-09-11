@@ -12,14 +12,25 @@
         device-to-device transfer rather than swept in by the
         allowBackup="true" default.
     -->
+    <!--
+        astrotarot_natal (SharedPreferences, see NatalStore) holds the reader's
+        birth data for the optional "Your Sky" feature: exact latitude/longitude,
+        birth instant, and timezone. That's at least as sensitive as
+        reading_history.json above and for the same reason, so it is likewise
+        deliberately excluded from both cloud backup and device-to-device
+        transfer. SharedPreferences files back up under domain="sharedpref" as
+        "<prefs-name>.xml".
+    -->
     <cloud-backup>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
         -->
         <exclude domain="file" path="reading_history.json" />
+        <exclude domain="sharedpref" path="astrotarot_natal.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="reading_history.json" />
+        <exclude domain="sharedpref" path="astrotarot_natal.xml" />
     </device-transfer>
 </data-extraction-rules>

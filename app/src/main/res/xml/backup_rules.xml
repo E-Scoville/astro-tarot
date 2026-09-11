@@ -19,4 +19,14 @@
         in by the allowBackup="true" default.
     -->
     <exclude domain="file" path="reading_history.json" />
+
+    <!--
+        astrotarot_natal (SharedPreferences, see NatalStore) holds the reader's
+        birth data for the optional "Your Sky" feature: exact latitude/longitude,
+        birth instant, and timezone. That's at least as sensitive as
+        reading_history.json above and for the same reason, so it is likewise
+        deliberately excluded from Auto Backup. SharedPreferences files back up
+        under domain="sharedpref" as "<prefs-name>.xml".
+    -->
+    <exclude domain="sharedpref" path="astrotarot_natal.xml" />
 </full-backup-content>

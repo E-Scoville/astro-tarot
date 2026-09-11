@@ -22,6 +22,9 @@ reflects the app's actual behavior as implemented — it is not a template.
 - No account or sign-in. No analytics or crash-reporting SDKs. No ads.
 - Location data is used only to calculate an astrological chart and is
   stored **only on your device**, inside your own reading history.
+- If you enable the optional "Your Sky" feature, your birth date, time, and
+  place are stored **only on your device**, kept separate from your reading
+  history, and excluded from Android's device backup.
 - The app never sends your location, your readings, or any personal data to
   a server that we or anyone else operates. We do not have a server.
 - The only data that ever leaves your device is a place name you
@@ -71,6 +74,33 @@ your device generally), no such copy is made. See Android's own
 documentation on "Back up or restore data on your Android device" for how to
 control this at the OS level.
 
+### Birth data for "Your Sky" (optional)
+
+If you turn on the optional "Your Sky" feature, the app asks for your birth
+date, time, and place (exact latitude/longitude, the birth instant, and the
+timezone you entered it in) so it can compute your natal chart **on-device**
+and weight readings against it. This is entirely optional — the app works
+fully without it, and it is off until you explicitly enter your birth data
+and enable it.
+
+Your birth data is:
+
+- stored **only on your device**, in its own local storage separate from
+  your reading history;
+- never transmitted anywhere — it is used solely to run the same on-device
+  ephemeris calculation described above, against your birth moment instead
+  of (or alongside) a reading's moment;
+- **excluded from Android's device backup** (both cloud backup and
+  device-to-device transfer), unlike the rest of the app's data, because it
+  is unusually sensitive. This exclusion is enforced at the OS level via the
+  app's backup rules, not left to your own backup settings.
+
+You can delete your birth data at any time with **"Forget my birth data"**
+in the Your Sky section of the app, which immediately and permanently
+removes it from local storage. Clearing the app's storage in Android
+settings (see [Data retention and deletion](#data-retention-and-deletion))
+also removes it, along with everything else.
+
 ### Place-name search (optional)
 
 If you type a place name into the location search field instead of using
@@ -98,6 +128,8 @@ You control your data directly:
 
 - **Delete a single reading:** remove it from within the app's reading
   history screen.
+- **Delete your birth data:** use "Forget my birth data" in the Your Sky
+  section of the app.
 - **Delete all app data:** on Android, go to Settings → Apps → AstroTarot →
   Storage & cache → Clear storage (wording varies by Android version). This
   permanently removes the reading history file and any other on-device app
