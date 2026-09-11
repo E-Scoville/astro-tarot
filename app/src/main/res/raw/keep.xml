@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The 78 tarot card images (drawable/card_*.png) are never referenced statically
-  as R.drawable.card_*; they are resolved at runtime by name via
-  Resources.getIdentifier("card_" + cardName, "drawable", ...) in ReadingScreen.kt.
-  With release resource shrinking enabled (optimization { enable = true }), the
-  shrinker cannot see those dynamic lookups and would strip all card art, leaving
-  blank cards at runtime. This keep rule preserves them.
+  Resources resolved at runtime by name via Resources.getIdentifier(...), which
+  the release resource shrinker (optimization { enable = true }) cannot see, so
+  it would strip them without these keep rules:
+    - drawable/card_* : the 78 tarot card images (ReadingScreen.kt).
+    - raw/ambient_bed, raw/sfx_* : the ambient bed + optional bundled SFX one-shots
+      loaded by name in SoundManager.kt.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/card_*" />
+    tools:keep="@drawable/card_*,@raw/ambient_bed,@raw/sfx_flip,@raw/sfx_reveal" />

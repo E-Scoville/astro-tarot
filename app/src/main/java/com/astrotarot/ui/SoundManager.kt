@@ -68,6 +68,12 @@ class SoundManager(context: Context) {
     companion object {
         private const val AMBIENT_VOL = 0.35f
         private const val AMBIENT_RES_NAME = "ambient_bed"
+        // Optional bundled one-shots in res/raw. When present they replace the
+        // synthesized flip/reveal below; when absent, synthesis is used. Loaded
+        // by name via getIdentifier, so they must be listed in res/raw/keep.xml
+        // or the release resource shrinker will strip them (as with the cards).
+        private const val FLIP_RES_NAME = "sfx_flip"
+        private const val REVEAL_RES_NAME = "sfx_reveal"
         private const val REVEAL_STACK_WINDOW_MS = 900L
         private const val REVEAL_MAX_TAPERED_GAIN = 0.75f
         private const val REVEAL_MIN_GAIN = 0.30f
@@ -80,15 +86,10 @@ class SoundManager(context: Context) {
             if (status == 0) ready.add(id)
         }
         scope.launch {
-            val cacheDir   = appContext.cacheDir
-            val flipFile   = File(cacheDir, "snd_flip.wav")
-            val revealFile = File(cacheDir, "snd_reveal.wav")
-
-            writeWav(flipFile,   generateFlipPcm())
-            writeWav(revealFile, generateRevealPcm())
-
-            flipId   = pool.load(flipFile.absolutePath,   1)
-            revealId = pool.load(revealFile.absolutePath, 1)
+            // Prefer a bundled one-shot from res/raw; fall back to runtime synthesis
+            // when no such file has been added. Same graceful pattern as the ambient bed.
+            flipId   = loadSfx(FLIP_RES_NAME,   "snd_flip.wav")   { generateFlipPcm() }
+            revealId = loadSfx(REVEAL_RES_NAME, "snd_reveal.wav") { generateRevealPcm() }
 
             // Old synth-drone WAV generation is left disabled internally (see
             // generateDronePcm below) — no longer written or loaded. Ambient bed is
@@ -96,6 +97,19 @@ class SoundManager(context: Context) {
             // resource loading needs a Context and is cheap (no PCM synthesis).
             withContext(Dispatchers.Main) { startAmbientPlayerIfPresent() }
         }
+    }
+
+    /**
+     * Loads a short SFX into the pool: a bundled `res/raw/<resName>` file if one
+     * exists, otherwise a WAV synthesized from [synth] and cached at [cacheName].
+     * Returns the SoundPool sound id.
+     */
+    private fun loadSfx(resName: String, cacheName: String, synth: () -> ShortArray): Int {
+        val resId = appContext.resources.getIdentifier(resName, "raw", appContext.packageName)
+        if (resId != 0) return pool.load(appContext, resId, 1)
+        val file = File(appContext.cacheDir, cacheName)
+        writeWav(file, synth())
+        return pool.load(file.absolutePath, 1)
     }
 
     // ── Public playback API ───────────────────────────────────────────────────
