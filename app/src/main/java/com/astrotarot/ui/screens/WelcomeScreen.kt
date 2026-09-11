@@ -81,6 +81,7 @@ import androidx.core.content.ContextCompat
 import com.astrotarot.R
 import com.astrotarot.data.BirthData
 import com.astrotarot.data.ReadingRecord
+import com.astrotarot.data.ReminderTime
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
 import com.astrotarot.ui.BirthDataDialog
@@ -199,6 +200,17 @@ fun WelcomeScreen(
     birthData: BirthData? = null,
     onSaveBirthData: (BirthData) -> Unit = {},
     onClearBirthData: () -> Unit = {},
+    // "The Daily Sky" (free retention feature). onTodaysSky casts the once-a-day
+    // single-card draw (natal-weighted if eligible). The reminder settings mirror
+    // DailySkyStore: dailySkyEnabled is the opt-in toggle (off by default), and
+    // dailySkyTime is the local time-of-day it fires. dailySkyPermissionDenied is
+    // true only when the reader enabled it but denied the notification permission.
+    onTodaysSky: () -> Unit = {},
+    dailySkyEnabled: Boolean = false,
+    dailySkyTime: ReminderTime = ReminderTime(8, 0),
+    onDailySkyEnabledChange: (Boolean) -> Unit = {},
+    onDailySkyTimeChange: (hour: Int, minute: Int) -> Unit = { _, _ -> },
+    dailySkyPermissionDenied: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope   = rememberCoroutineScope()
@@ -245,6 +257,28 @@ fun WelcomeScreen(
             showLocation = true
             locationDenied = true
         }
+    }
+
+    // Today's Sky uses the same GPS/last-known location flow as a normal draw, but
+    // always casts the single-card spread regardless of the selected spread.
+    val todaysSkyPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) onTodaysSky()
+        else {
+            showLocation = true
+            locationDenied = true
+        }
+    }
+
+    fun onTodaysSkyTapped() {
+        val hasPermission = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasPermission) onTodaysSky()
+        else todaysSkyPermissionLauncher.launch(LOCATION_PERMISSIONS)
     }
 
     fun onGpsButtonTapped() {
@@ -314,6 +348,18 @@ fun WelcomeScreen(
         // the "Date range: not gated" note in docs/monetization.md for why this
         // was deliberately kept free rather than reintroduced as a paywall lever.
         dialog.show()
+    }
+
+    // Reuses the styled 24-hour TimePickerDialog for the Daily Sky reminder time.
+    fun showDailySkyTimePicker() {
+        TimePickerDialog(
+            context,
+            R.style.AstroPickerDialog,
+            { _, hour, minute -> onDailySkyTimeChange(hour, minute) },
+            dailySkyTime.hour,
+            dailySkyTime.minute,
+            true,
+        ).show()
     }
 
     if (showZonePicker) {
@@ -487,6 +533,22 @@ fun WelcomeScreen(
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 Text("✦  DRAW A READING  ✦", fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // ── Today's Sky: the free daily draw ──────────────────────
+            // A one-tap single card drawn from the sky as it stands now (natal-
+            // weighted for Full Sky readers). The same draw the daily reminder opens,
+            // reachable here without waiting for a notification.
+            TextButton(onClick = ::onTodaysSkyTapped) {
+                Text(
+                    "✦  Today's Sky  ✦",
+                    color = Gold.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -856,6 +918,95 @@ fun WelcomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // ── The Daily Sky: opt-in daily reminder ──────────────────
+            OrnamentalDivider()
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "✦  The Daily Sky  ✦",
+                    color = Gold.copy(alpha = 0.9f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "A calm once-a-day note on the sky, inviting you back to draw Today's Sky.",
+                    color = DimIvory,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        "Daily Sky reminder",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Switch(
+                        checked = dailySkyEnabled,
+                        onCheckedChange = onDailySkyEnabledChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor   = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor   = MaterialTheme.colorScheme.primaryContainer,
+                            uncheckedThumbColor = DimIvory,
+                            uncheckedTrackColor = DimIvory.copy(alpha = 0.3f),
+                        ),
+                    )
+                }
+
+                // The time-of-day row: only meaningful while the reminder is on.
+                if (dailySkyEnabled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showDailySkyTimePicker() }
+                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                    ) {
+                        Text("Remind me at", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = String.format("%02d:%02d", dailySkyTime.hour, dailySkyTime.minute),
+                                color = Gold.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text("  ›", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Text(
+                        text = "Arrives around this time each day. It's free — the daily draw always is.",
+                        color = DimIvory.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                // Shown only when the reader turned it on but declined the permission.
+                if (dailySkyPermissionDenied) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Notifications are off, so the reminder stays off. You can allow " +
+                            "notifications for AstroTarot in Settings, then turn this on again.",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontStyle = FontStyle.Italic,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
                 }
             }
 

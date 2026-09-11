@@ -2,6 +2,8 @@ package com.astrotarot.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.astrotarot.engine.data.fromBirthData
+import com.astrotarot.engine.domain.model.NatalChart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +43,45 @@ class NatalStore(context: Context) {
     fun currentBirthData(): BirthData? = _birthData.value
     fun isReadAgainstChart(): Boolean = _readAgainstChart.value
 
+    // ── Memoized natal chart (perf) ────────────────────────────────────────────
+    // Computing a NatalChart is a full offline-ephemeris pass (see fromBirthData);
+    // the birth data changes rarely but the chart is read on every draw — and now,
+    // with the Daily Sky reminder, on a daily cadence too. Cache the computed chart
+    // keyed by the exact birth data that produced it, so repeated draws reuse it and
+    // any change to the birth data (a new value, or clearing it) transparently
+    // invalidates the cache on the next read.
+    private val chartLock = Any()
+    private var cachedChart: NatalChart? = null
+    private var cachedKey: BirthData? = null
+
+    /**
+     * The reader's natal chart, computed from [currentBirthData] and cached until the
+     * birth data changes. Returns null when no birth data is set. Thread-safe: the
+     * background Daily Sky worker and the UI draw path may both call it.
+     *
+     * This is only the chart itself — it does NOT apply the "read against my chart"
+     * toggle or the Full Sky entitlement gate. Callers that want the gated draw-time
+     * chart must check [isReadAgainstChart] (and the entitlement) themselves, exactly
+     * as the natalChartProvider in MainActivity does.
+     */
+    fun natalChart(): NatalChart? = synchronized(chartLock) {
+        val data = _birthData.value ?: run {
+            cachedChart = null
+            cachedKey = null
+            return null
+        }
+        if (data != cachedKey || cachedChart == null) {
+            cachedChart = NatalChart.fromBirthData(data.latitude, data.longitude, data.birthUtcMillis)
+            cachedKey = data
+        }
+        cachedChart
+    }
+
+    private fun invalidateChartCache() = synchronized(chartLock) {
+        cachedChart = null
+        cachedKey = null
+    }
+
     /** Records (or overwrites) the birth data. */
     fun setBirthData(data: BirthData) {
         prefs.edit()
@@ -52,6 +93,7 @@ class NatalStore(context: Context) {
             .putString(KEY_LABEL, data.label)
             .apply()
         _birthData.value = data
+        invalidateChartCache()
     }
 
     /** Forgets the birth data entirely. Leaves the toggle untouched. */
@@ -65,6 +107,7 @@ class NatalStore(context: Context) {
             .remove(KEY_LABEL)
             .apply()
         _birthData.value = null
+        invalidateChartCache()
     }
 
     /** Turns the natal weighting on or off. Idempotent. */
