@@ -7,6 +7,8 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.SoundPool
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,13 +89,42 @@ class SoundManager(context: Context) {
             .setOnAudioFocusChangeListener { change -> onFocusChange(change) }
             .build()
 
-    var muted = false
+    // The reader's sound choices, saved on the phone. They are held as Compose state,
+    // so a switch or icon that reads one redraws when it changes.
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val musicOnState = mutableStateOf(prefs.getBoolean(KEY_MUSIC_ON, true))
+    private val cardSoundsOnState = mutableStateOf(prefs.getBoolean(KEY_CARD_SOUNDS_ON, true))
+
+    /** Whether the ambient music plays. On by default. */
+    var musicOn: Boolean
+        get() = musicOnState.value
         set(value) {
-            field = value
+            musicOnState.value = value
+            prefs.edit { putBoolean(KEY_MUSIC_ON, value) }
             updateAmbient()
         }
 
+    /** Whether cards make a sound as they turn. On by default. */
+    var cardSoundsOn: Boolean
+        get() = cardSoundsOnState.value
+        set(value) {
+            cardSoundsOnState.value = value
+            prefs.edit { putBoolean(KEY_CARD_SOUNDS_ON, value) }
+        }
+
+    /** One switch over both settings: true when everything is off. */
+    var muted: Boolean
+        get() = !musicOn && !cardSoundsOn
+        set(value) {
+            musicOn = !value
+            cardSoundsOn = !value
+        }
+
     companion object {
+        private const val PREFS_NAME = "astrotarot_sound"
+        private const val KEY_MUSIC_ON = "music_on"
+        private const val KEY_CARD_SOUNDS_ON = "card_sounds_on"
+
         // Levels are balanced against each other: a chime lands about 6 dB above the
         // bed and a card flip about 3 dB below it. See docs/audio-attribution.md
         // before changing one of them on its own.
@@ -152,12 +183,12 @@ class SoundManager(context: Context) {
     // ── Public playback API ───────────────────────────────────────────────────
 
     fun playFlip() {
-        if (muted || !inForeground || flipId !in ready) return
+        if (!cardSoundsOn || !inForeground || flipId !in ready) return
         pool.play(flipId, FLIP_GAIN, FLIP_GAIN, 1, 0, 1.0f)
     }
 
     fun playReveal() {
-        if (muted || !inForeground || revealId !in ready) return
+        if (!cardSoundsOn || !inForeground || revealId !in ready) return
         val gain = taperedRevealGain()
         pool.play(revealId, gain, gain, 1, 0, 1.0f)
     }
@@ -178,7 +209,7 @@ class SoundManager(context: Context) {
     /** Starts or pauses the bed to match the current state. Safe to call at any time. */
     private fun updateAmbient() {
         val player = ambientPlayer ?: return
-        if (inForeground && !muted && !yieldToOtherAudio) {
+        if (inForeground && musicOn && !yieldToOtherAudio) {
             if (!hasFocus) {
                 hasFocus = audioManager.requestAudioFocus(focusRequest) ==
                     AudioManager.AUDIOFOCUS_REQUEST_GRANTED
