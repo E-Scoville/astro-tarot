@@ -1,5 +1,8 @@
 # Monetization plan — Astro Tarot
 
+In the app, "Your Sky" is now labelled "Your birth chart". The code and this
+document keep the original name.
+
 Status: wired up and live. Play Billing 9.1.0 is a real dependency, the
 real `PlayBillingManager` implementation is written, and `MainActivity`
 constructs and drives it (connection lifecycle, purchase flow, restore).

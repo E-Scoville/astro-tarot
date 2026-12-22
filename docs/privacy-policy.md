@@ -22,13 +22,13 @@ reflects the app's actual behavior as implemented — it is not a template.
 - No account or sign-in. No analytics or crash-reporting SDKs. No ads.
 - Location data is used only to calculate an astrological chart and is
   stored **only on your device**, inside your own reading history.
-- If you enable the optional "Your Sky" feature, your birth date, time, and
+- If you use the optional birth chart feature, your birth date, time, and
   place are stored **only on your device**, kept separate from your reading
   history, and excluded from Android's device backup.
 - The app never sends your location, your readings, or any personal data to
   a server that we or anyone else operates. We do not have a server.
 - The only information the app itself sends off your device is a place name you
-  voluntarily type into the location search box, which is sent to your
+  voluntarily type when searching for a city or your birthplace, which is sent to your
   device's built-in geocoding service to look up its coordinates. Your
   actual saved location and readings are never included in that request.
 - If you buy the optional Full Sky unlock, Google Play handles the payment. The
@@ -69,9 +69,9 @@ This file is **excluded from Android's device backup** (both cloud backup and
 device-to-device transfer), so readings do not move to a new phone and no copy
 of them is made in your Google Account.
 
-### Birth data for "Your Sky" (optional)
+### Your birth chart (optional)
 
-If you turn on the optional "Your Sky" feature, the app asks for your birth
+If you turn on the optional "Your birth chart" feature, the app asks for your birth
 date, time, and place (exact latitude/longitude, the birth instant, and the
 timezone you entered it in) so it can compute your natal chart **on-device**
 and weight readings against it. This is entirely optional — the app works
@@ -82,7 +82,8 @@ Your birth data is:
 
 - stored **only on your device**, in its own local storage separate from
   your reading history;
-- never transmitted anywhere — it is used solely to run the same on-device
+- never transmitted anywhere, apart from the place name if you search for your
+  birthplace (see below) — it is used solely to run the same on-device
   ephemeris calculation described above, against your birth moment instead
   of (or alongside) a reading's moment;
 - **excluded from Android's device backup** (both cloud backup and
@@ -90,14 +91,14 @@ Your birth data is:
   app's backup rules, not left to your own backup settings.
 
 You can delete your birth data at any time with **"Forget my birth data"**
-in the Your Sky section of the app, which immediately and permanently
+in the "Your birth chart" section of the app, which immediately and permanently
 removes it from local storage. Clearing the app's storage in Android
 settings (see [Data retention and deletion](#data-retention-and-deletion))
 also removes it, along with everything else.
 
 ### Place-name search (optional)
 
-If you type a place name into the location search field instead of using
+If you search by name for a city or for your birthplace, instead of using
 GPS or manual coordinates, the app sends the text you typed to your
 device's built-in geocoding service (Android's `Geocoder` API) to resolve it
 to a latitude/longitude. This is the only network request the app itself
@@ -129,7 +130,7 @@ You control your data directly:
 
 - **Delete a single reading:** remove it from within the app's reading
   history screen.
-- **Delete your birth data:** use "Forget my birth data" in the Your Sky
+- **Delete your birth data:** use "Forget my birth data" in the "Your birth chart"
   section of the app.
 - **Delete all app data:** on Android, go to Settings → Apps → AstroTarot →
   Storage & cache → Clear storage (wording varies by Android version). This
