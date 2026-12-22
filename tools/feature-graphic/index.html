@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8">
+<!-- Play Store feature graphic, 1024 x 500. lib.js holds the shared drawing
+     helpers from the design mock-ups. Run: node tools/feature-graphic/shot.js -->
+<style>
+@font-face{font-family:Cin;font-weight:700;src:url(../../app/src/main/res/font/cinzel_decorative_bold.ttf)}
+@font-face{font-family:Cor;font-weight:700;src:url(../../app/src/main/res/font/cormorant_garamond_bold.ttf)}
+@font-face{font-family:Sym;src:local("DejaVu Sans")}
+body{margin:0}svg{display:block}text{font-variant-ligatures:none}
+</style><body><script src="lib.js"></script><script>
+const W=1024,H=500,cx=236,cy=250;
+add(`<radialGradient id="fb" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="820"><stop offset="0" stop-color="#1F5A60"/><stop offset=".45" stop-color="#143C4B"/><stop offset="1" stop-color="#0D1428"/></radialGradient><rect width="${W}" height="${H}" fill="url(#fb)"/>`);
+for(let i=0;i<72;i++){const a=i*5*Math.PI/180;add(`<path d="M${cx+220*Math.cos(a)} ${cy+220*Math.sin(a)}L${cx+1000*Math.cos(a)} ${cy+1000*Math.sin(a)}" stroke="${C.gold}" stroke-width="1.5" opacity=".10"/>`)}
+add(`<rect x="14" y="14" width="${W-28}" height="${H-28}" rx="18" fill="none" stroke="url(#gd)" stroke-width="4"/>`);
+add(`<circle cx="${cx}" cy="${cy}" r="200" fill="${C.night}"/>`+halo(cx,cy,156,200));
+for(let i=0;i<24;i++)add(at(cx,cy,i*15,1,`<path d="M-9 -84L0 ${i%2?-116:-140}L9 -84Z" fill="${i%2?C.verm:C.gold}" stroke="${C.ink}" stroke-width="2"/>`));
+// the launcher icon's sun-and-moon face
+add(`<g transform="translate(${cx} ${cy}) scale(5) translate(-54 -54)" fill="none" stroke="${C.ink}" stroke-linecap="round"><circle cx="54" cy="54" r="16.5" fill="${C.pale}" stroke="none"/><path d="M57 37.77A16.5 16.5 0 0 1 57 70.23A21 21 0 0 0 57 37.77Z" fill="${C.sky}" stroke-width=".7"/><circle cx="54" cy="54" r="16.5" stroke-width="1"/><path stroke-width=".9" d="M40.2 51.6q3.3 3.2 6.6 0M56 51.6q3.3 3.2 6.6 0M51.3 49.6l-.2 6.4q2.3 1.6 -.6 2.7M47.2 62.6q4.2 2.8 8.4 0"/></g>`);
+const title=(y,t)=>`<text x="728" y="${y}" text-anchor="middle" font-family="Cin" font-weight="700" font-size="84" `;
+for(const [y,t] of [[205,'Astro'],[300,'Tarot']])add(title(y)+`fill="${C.ink}" stroke="${C.ink}" stroke-width="12" stroke-linejoin="round">${t}</text>`+title(y)+`fill="url(#gd)">${t}</text>`);
+add(tx(728,372,42,'The sky sets the odds.',C.cream,'Cor','font-weight="700"'));
+for(const m of [1,-1]){const g=whip([[250,560],[236,430],[262,320],[236,210],[222,176]],thin(12,6),C.olive,C.ink,3)+whip([[247,400],[206,430],...curl(196,452,26,-60,1.5,-1)],thin(7,2),C.sage,C.ink,2)+at(250,370,-24,.6,leaf(130,26,8))+at(224,176,-8,.62,lily());add(`<g transform="translate(728 0) scale(${m} 1)">${g}</g>`)}
+document.body.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}${out}</svg>`;
+</script>
