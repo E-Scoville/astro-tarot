@@ -20,6 +20,7 @@ import com.astrotarot.engine.domain.model.PlanetPosition
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
 import com.astrotarot.engine.domain.model.WeightedCard
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 sealed class ReadingUiState {
     data object Idle : ReadingUiState()
@@ -45,6 +45,8 @@ sealed class ReadingUiState {
         val lon: Double,
         val timestamp: Long,
         val spread: Spread,
+        /** The name of the place it was cast for, when the reader chose one by name. */
+        val placeName: String? = null,
         /** When this reading was kept, or null while it is only being looked at. */
         val savedAt: Long? = null,
         /** True when the last attempt to save this reading failed. */
@@ -122,12 +124,13 @@ class ReadingViewModel(
         lat: Double, lon: Double,
         timestamp: Long = System.currentTimeMillis(),
         spread: Spread = Spreads.ANGLES,
+        placeName: String? = null,
     ) {
         if (isBusy()) return
         currentJob = viewModelScope.launch {
             _state.value = ReadingUiState.Calculating
             try {
-                finishReading(lat, lon, timestamp, spread)
+                finishReading(lat, lon, timestamp, spread, placeName)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -211,23 +214,25 @@ class ReadingViewModel(
         _state.value is ReadingUiState.FetchingLocation ||
         _state.value is ReadingUiState.Calculating
 
-    private suspend fun finishReading(lat: Double, lon: Double, timestamp: Long, spread: Spread) {
+    private suspend fun finishReading(
+        lat: Double, lon: Double, timestamp: Long, spread: Spread, placeName: String? = null,
+    ) {
         // Resolve the natal chart on the calling (main) dispatcher before handing off:
         // the provider reads the entitlement/toggle/birth-data gates, and returns null
         // whenever "Your Sky" should not apply. Nothing is written here either.
         val natalChart = natalChartProvider()
         _state.value = withContext(computeDispatcher) {
             readingBuilder.build(lat, lon, timestamp, spread, natalChart)
-        }
+        }.copy(placeName = placeName)
     }
 
     companion object {
         // Shown to the reader as they stand. An exception's own message is written for
         // developers, so it never reaches the screen.
         const val LOCATION_FAILED =
-            "We couldn't find where you are. Search for your city below, or turn on location and try again."
+            "We couldn't find where you are. Choose your city, or turn on location and try again."
         const val LOCATION_DENIED =
-            "Astro Tarot isn't allowed to use your location. Search for your city below to draw from there."
+            "Astro Tarot isn't allowed to use your location. Choose your city to draw from there."
         const val CALCULATION_FAILED =
             "This reading couldn't be cast. Try a different date or place."
         const val RESTORE_FAILED =

@@ -5,14 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,11 +22,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.astrotarot.ui.theme.DimIvory
+import com.astrotarot.ui.art.CartoucheButton
 import com.astrotarot.ui.theme.Gold
-import com.astrotarot.ui.theme.IndigoSurface
+import com.astrotarot.ui.theme.GoldFrameBrush
 import com.astrotarot.ui.theme.Ivory
-import com.astrotarot.ui.theme.MidnightVelvet
+import com.astrotarot.ui.theme.Night
+import com.astrotarot.ui.theme.PaleGold
+import com.astrotarot.ui.theme.SkyMist
 
 private val CONTENTS = listOf(
     "Your birth chart" to "Your own chart weighs on every draw, and each card names the contact that brought it.",
@@ -56,11 +55,11 @@ fun FullSkyDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor   = IndigoSurface,
-        shape            = RoundedCornerShape(8.dp),
-        modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+        containerColor   = Night,
+        shape            = RoundedCornerShape(14.dp),
+        modifier         = Modifier.border(2.dp, GoldFrameBrush, RoundedCornerShape(14.dp)),
         title = {
-            Text("The Full Sky", style = MaterialTheme.typography.titleLarge, color = Gold)
+            Text("The Full Sky", style = MaterialTheme.typography.titleLarge, color = PaleGold)
         },
         text = {
             Column(
@@ -75,7 +74,7 @@ fun FullSkyDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(what, color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                        Text(what, color = SkyMist, style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
@@ -93,30 +92,21 @@ fun FullSkyDialog(
                 }
 
                 if (!unlocked) {
-                    Button(
-                        onClick = onBuy,
+                    CartoucheButton(
+                        when {
+                            busy          -> "One moment…"
+                            price != null -> "Unlock for $price"
+                            else          -> "Unlock"
+                        },
+                        onBuy,
                         enabled = !busy,
-                        shape = RoundedCornerShape(4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Gold,
-                            contentColor   = MidnightVelvet,
-                        ),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    ) {
-                        Text(
-                            when {
-                                busy          -> "One moment…"
-                                price != null -> "Unlock for $price"
-                                else          -> "Unlock"
-                            },
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text(
                         if (price != null) "One payment. No subscription."
                         else "One payment, no subscription. Google Play shows the price before you pay.",
-                        color = DimIvory,
+                        color = SkyMist,
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
                     )
@@ -130,7 +120,7 @@ fun FullSkyDialog(
             TextButton(onClick = onDismiss) {
                 Text(
                     if (unlocked) "Done" else "Not now",
-                    color = DimIvory,
+                    color = SkyMist,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

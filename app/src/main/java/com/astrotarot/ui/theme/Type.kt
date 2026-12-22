@@ -21,6 +21,11 @@ val CormorantGaramondFamily = FontFamily(
     Font(R.font.cormorant_garamond_bold,    FontWeight.Bold),
 )
 
+// The zodiac, planet and aspect signs, plus the four-pointed star. Phones swap many of these for
+// colored emoji or lack them altogether, so the app carries its own. Each sign sits in the
+// middle of its box, so centring the text centres the drawing. (See licenses/.)
+val AstroSymbolsFamily = FontFamily(Font(R.font.astro_symbols, FontWeight.Normal))
+
 // Cinzel Decorative joins some letter pairs into ornaments that are hard to read in a
 // card's name, so its ligatures are off.
 private const val NO_LIGATURES = "liga 0, dlig 0, clig 0"

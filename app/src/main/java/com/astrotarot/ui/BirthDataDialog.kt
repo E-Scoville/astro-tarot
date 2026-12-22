@@ -54,13 +54,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.astrotarot.R
 import com.astrotarot.data.BirthData
-import com.astrotarot.ui.theme.DimIvory
 import com.astrotarot.ui.theme.Gold
-import com.astrotarot.ui.theme.IndigoCard
-import com.astrotarot.ui.theme.IndigoSurface
+import com.astrotarot.ui.theme.GoldFrameBrush
 import com.astrotarot.ui.theme.Ivory
-import com.astrotarot.ui.theme.MidnightVelvet
+import com.astrotarot.ui.theme.Midnight
+import com.astrotarot.ui.theme.Night
+import com.astrotarot.ui.theme.PaleGold
+import com.astrotarot.ui.theme.PeacockRaised
 import com.astrotarot.ui.theme.ReversedText
+import com.astrotarot.ui.theme.SkyMist
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -241,9 +243,9 @@ fun BirthDataDialog(
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor   = Gold,
-        unfocusedBorderColor = DimIvory,
+        unfocusedBorderColor = SkyMist,
         focusedLabelColor    = Gold,
-        unfocusedLabelColor  = DimIvory,
+        unfocusedLabelColor  = SkyMist,
         cursorColor          = Gold,
         focusedTextColor     = MaterialTheme.colorScheme.onBackground,
         unfocusedTextColor   = MaterialTheme.colorScheme.onBackground,
@@ -251,11 +253,11 @@ fun BirthDataDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor   = IndigoSurface,
-        shape            = RoundedCornerShape(8.dp),
-        modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+        containerColor   = Night,
+        shape            = RoundedCornerShape(14.dp),
+        modifier         = Modifier.border(2.dp, GoldFrameBrush, RoundedCornerShape(14.dp)),
         title = {
-            Text("Your birth chart", style = MaterialTheme.typography.titleMedium, color = Gold)
+            Text("Your birth chart", style = MaterialTheme.typography.titleLarge, color = PaleGold)
         },
         text = {
             Column(
@@ -265,7 +267,7 @@ fun BirthDataDialog(
             ) {
                 Text(
                     "When and where you were born. Your own chart then weighs on every draw.",
-                    color = DimIvory,
+                    color = SkyMist,
                     style = MaterialTheme.typography.bodySmall,
                 )
 
@@ -279,7 +281,7 @@ fun BirthDataDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(4.dp),
                     border = BorderStroke(
-                        1.dp, if (birthMoment != null) Gold else DimIvory.copy(alpha = 0.4f),
+                        1.dp, if (birthMoment != null) Gold else SkyMist.copy(alpha = 0.4f),
                     ),
                 ) {
                     Text(
@@ -303,7 +305,7 @@ fun BirthDataDialog(
                         checked = timeUnknown,
                         onCheckedChange = null,
                         colors = CheckboxDefaults.colors(
-                            checkedColor = Gold, uncheckedColor = DimIvory, checkmarkColor = MidnightVelvet,
+                            checkedColor = Gold, uncheckedColor = SkyMist, checkmarkColor = Midnight,
                         ),
                     )
                     Text(
@@ -316,12 +318,12 @@ fun BirthDataDialog(
                 if (timeUnknown) {
                     Text(
                         "That's fine. Your chart will leave out the Moon, which moves too fast to place without a time.",
-                        color = DimIvory,
+                        color = SkyMist,
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
 
-                HorizontalDivider(color = DimIvory.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(color = SkyMist.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 8.dp))
 
                 // ── Birth place ───────────────────────────────────────
                 Text("Birthplace", color = Ivory, style = MaterialTheme.typography.bodySmall)
@@ -380,12 +382,12 @@ fun BirthDataDialog(
                                 .fillMaxWidth()
                                 .padding(vertical = 3.dp)
                                 .background(
-                                    if (isSelected) IndigoCard else IndigoCard.copy(alpha = 0.5f),
+                                    if (isSelected) PeacockRaised else PeacockRaised.copy(alpha = 0.5f),
                                     RoundedCornerShape(8.dp),
                                 )
                                 .border(
                                     1.dp,
-                                    if (isSelected) Gold else DimIvory.copy(alpha = 0.2f),
+                                    if (isSelected) Gold else SkyMist.copy(alpha = 0.2f),
                                     RoundedCornerShape(8.dp),
                                 )
                                 .clickable {
@@ -466,7 +468,7 @@ fun BirthDataDialog(
                 if (zone == null && countryZones.size > 1) {
                     Text(
                         "That country has more than one timezone. Choose the one for your birthplace.",
-                        color = DimIvory,
+                        color = SkyMist,
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -483,7 +485,7 @@ fun BirthDataDialog(
                 Spacer(Modifier.height(14.dp))
                 Text(
                     "Your birth details stay on this phone. They are never uploaded or shared.",
-                    color = DimIvory,
+                    color = SkyMist,
                     style = MaterialTheme.typography.labelSmall,
                 )
 
@@ -529,7 +531,7 @@ fun BirthDataDialog(
             ) {
                 Text(
                     "Save",
-                    color = if (canSave) Gold else DimIvory.copy(alpha = 0.5f),
+                    color = if (canSave) Gold else SkyMist.copy(alpha = 0.5f),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -537,7 +539,7 @@ fun BirthDataDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                Text("Cancel", color = SkyMist, style = MaterialTheme.typography.bodySmall)
             }
         },
     )

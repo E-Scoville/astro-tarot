@@ -1,35 +1,37 @@
 package com.astrotarot.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.astrotarot.ui.artNouveauBackground
-import com.astrotarot.ui.theme.DimIvory
+import com.astrotarot.ui.art.ArtPage
+import com.astrotarot.ui.art.LilyFoot
+import com.astrotarot.ui.art.PageTitle
+import com.astrotarot.ui.art.TextLink
+import com.astrotarot.ui.art.Wave
+import com.astrotarot.ui.theme.Cream
 import com.astrotarot.ui.theme.Gold
+import com.astrotarot.ui.theme.PaleGold
+import com.astrotarot.ui.theme.SkyMist
 
 @Composable
 fun InfoScreen(
@@ -41,38 +43,18 @@ fun InfoScreen(
     devUnlocked: Boolean = false,
     onToggleDevUnlock: (Boolean) -> Unit = {},
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .artNouveauBackground()
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp),
-    ) {
-        Spacer(Modifier.height(12.dp))
-
-        TextButton(onClick = onBack) {
-            Text("← Back", color = Gold, style = MaterialTheme.typography.bodyMedium)
-        }
-
+    ArtPage(modifier) { unit ->
+        Column(Modifier.padding(horizontal = 32.dp)) {
         Spacer(Modifier.height(8.dp))
-
-        Text(
-            text = "HOW IT WORKS",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            letterSpacing = 3.sp,
-        )
-
-        Spacer(Modifier.height(4.dp))
-
+        TextLink("‹  Back", onBack, color = Cream)
+        PageTitle("How it works", Modifier.fillMaxWidth())
         Text(
             text = "The theory behind the readings",
             style = MaterialTheme.typography.bodySmall,
-            color = DimIvory,
+            color = SkyMist,
             fontStyle = FontStyle.Italic,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Spacer(Modifier.height(24.dp))
@@ -160,16 +142,10 @@ fun InfoScreen(
             """.trimIndent(),
         )
 
-        Spacer(Modifier.height(32.dp))
-
-        HorizontalDivider(color = DimIvory.copy(alpha = 0.2f))
-
-        Spacer(Modifier.height(16.dp))
-
         Text(
             text = "Card attributions follow the Western Hermetic tradition. Card imagery is from the Rider-Waite-Smith deck (1909), now in the public domain.",
             style = MaterialTheme.typography.bodySmall,
-            color = DimIvory,
+            color = SkyMist,
             fontStyle = FontStyle.Italic,
             lineHeight = 22.sp,
         )
@@ -194,28 +170,25 @@ fun InfoScreen(
                 Text(
                     text = "Full Sky unlocked",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = DimIvory,
+                    color = SkyMist,
                 )
-                Switch(
-                    checked = devUnlocked,
-                    onCheckedChange = onToggleDevUnlock,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Gold,
-                        checkedTrackColor = Gold.copy(alpha = 0.4f),
-                    ),
-                )
+                Box(Modifier.toggleable(devUnlocked, role = Role.Switch, onValueChange = onToggleDevUnlock)) {
+                    ArtSwitch(devUnlocked)
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Toggles the premium entitlement locally, with no purchase, so premium features and their locked states can both be tested. Debug builds only — never present in release.",
                 style = MaterialTheme.typography.bodySmall,
-                color = DimIvory,
+                color = SkyMist,
                 fontStyle = FontStyle.Italic,
                 lineHeight = 22.sp,
             )
         }
 
-        Spacer(Modifier.height(40.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        LilyFoot(unit)
     }
 }
 
@@ -223,19 +196,15 @@ fun InfoScreen(
 private fun InfoSection(title: String, body: String) {
     Text(
         text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = Gold,
+        style = MaterialTheme.typography.titleLarge,
+        color = PaleGold,
         modifier = Modifier.semantics { heading() },
     )
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(6.dp))
     Text(
         text = body,
         style = MaterialTheme.typography.bodyMedium,
-        color = DimIvory,
-        lineHeight = 26.sp,
+        color = Cream,
     )
-    Spacer(Modifier.height(24.dp))
-    HorizontalDivider(color = DimIvory.copy(alpha = 0.15f))
-    Spacer(Modifier.height(24.dp))
+    Wave(Modifier.padding(vertical = 16.dp))
 }

@@ -30,10 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.astrotarot.ui.theme.DimIvory
 import com.astrotarot.ui.theme.Gold
-import com.astrotarot.ui.theme.IndigoSurface
+import com.astrotarot.ui.theme.GoldFrameBrush
 import com.astrotarot.ui.theme.Ivory
+import com.astrotarot.ui.theme.Night
+import com.astrotarot.ui.theme.PaleGold
+import com.astrotarot.ui.theme.SkyMist
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -59,11 +61,11 @@ fun ZonePickerDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor   = IndigoSurface,
-        shape            = RoundedCornerShape(8.dp),
-        modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+        containerColor   = Night,
+        shape            = RoundedCornerShape(14.dp),
+        modifier         = Modifier.border(2.dp, GoldFrameBrush, RoundedCornerShape(14.dp)),
         title = {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Gold)
+            Text(title, style = MaterialTheme.typography.titleLarge, color = PaleGold)
         },
         text = {
             Column {
@@ -74,9 +76,9 @@ fun ZonePickerDialog(
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor   = Gold,
-                        unfocusedBorderColor = DimIvory,
+                        unfocusedBorderColor = SkyMist,
                         focusedLabelColor    = Gold,
-                        unfocusedLabelColor  = DimIvory,
+                        unfocusedLabelColor  = SkyMist,
                         cursorColor          = Gold,
                         focusedTextColor     = Ivory,
                         unfocusedTextColor   = Ivory,
@@ -87,7 +89,7 @@ fun ZonePickerDialog(
                 if (shown.isEmpty()) {
                     Text(
                         "No timezone by that name. Try the nearest large city.",
-                        color = DimIvory,
+                        color = SkyMist,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -115,18 +117,18 @@ fun ZonePickerDialog(
                             )
                             Text(
                                 zone.offsetLabel(at),
-                                color = DimIvory,
+                                color = SkyMist,
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         }
-                        HorizontalDivider(color = DimIvory.copy(alpha = 0.12f))
+                        HorizontalDivider(color = SkyMist.copy(alpha = 0.12f))
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                Text("Cancel", color = SkyMist, style = MaterialTheme.typography.bodySmall)
             }
         },
     )

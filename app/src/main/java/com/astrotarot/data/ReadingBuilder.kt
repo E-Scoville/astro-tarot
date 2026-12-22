@@ -103,6 +103,7 @@ object EngineReadingBuilder : ReadingBuilder {
             spread          = restoredSpread(record, reading.size),
             // It came out of the collection, so it is already kept.
             savedAt         = record.savedAt,
+            placeName       = record.placeName,
         )
     }
 
@@ -162,4 +163,5 @@ fun ReadingUiState.Success.toRecord(savedAt: Long = System.currentTimeMillis()):
         },
         sky       = SavedSky(positions, aspects, ascendantDegree, midheavenDegree),
         spread    = SavedSpread(spread.name, spread.positions.map { it.label }),
+        placeName = placeName,
     )

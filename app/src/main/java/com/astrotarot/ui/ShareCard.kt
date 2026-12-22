@@ -8,7 +8,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.astrotarot.R
@@ -60,7 +62,7 @@ private fun shareCardAsText(context: Context, wc: WeightedCard, headline: String
         if (wc.reversed) append(" (reversed)")
         append("\n")
         append(headline)
-        append("\n\n✦ Astro Tarot ✦")
+        append("\n\nAstro Tarot")
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -102,12 +104,13 @@ private fun writeBitmapToCache(context: Context, bitmap: Bitmap): File {
 // Compose and this file must not depend on ReadingScreen/theme internals.
 
 private const val BG_MIDNIGHT = "#0D1428"
+private const val BG_PEACOCK = "#1F5A60"
+private const val INK = "#0A1220"
+private const val PALE_GOLD = "#F0DCA0"
 private const val ACCENT_GOLD = "#D4AF37"
-private const val TEXT_IVORY = "#F2EBDD"
-private const val TEXT_DIM_IVORY = "#A9AEC2"
-private const val ACCENT_REVERSED = "#9E3040"
-private const val TEXT_REVERSED = "#E07A86"
-private const val ACCENT_TENSION_ROSE = "#C48A7A"
+private const val TEXT_IVORY = "#FFF4D6"
+private const val TEXT_MIST = "#A8C9CB"
+private const val TEXT_REVERSED = "#F0A58C"
 
 private fun renderShareBitmap(context: Context, wc: WeightedCard, headline: String): Bitmap {
     val width = 1080
@@ -117,7 +120,13 @@ private fun renderShareBitmap(context: Context, wc: WeightedCard, headline: Stri
     val centerX = width / 2f
     val reversed = wc.reversed
 
-    canvas.drawColor(Color.parseColor(BG_MIDNIGHT))
+    // Peacock blue lit from behind the card, falling to midnight, as in the app.
+    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply {
+        shader = RadialGradient(
+            centerX, 480f, 1000f,
+            Color.parseColor(BG_PEACOCK), Color.parseColor(BG_MIDNIGHT), Shader.TileMode.CLAMP,
+        )
+    })
 
     // Outer + inner border frame, echoing the app's ornate-frame motif.
     val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -143,15 +152,18 @@ private fun renderShareBitmap(context: Context, wc: WeightedCard, headline: Stri
         canvas.drawBitmap(art, null, box, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         canvas.restore()
         framePaint.alpha = 255
-        framePaint.strokeWidth = 4f
-        framePaint.color = Color.parseColor(if (reversed) ACCENT_REVERSED else ACCENT_GOLD)
-        canvas.drawRoundRect(box, 10f, 10f, framePaint)
+        framePaint.strokeWidth = 16f
+        framePaint.color = Color.parseColor(INK)
+        canvas.drawRoundRect(box, 14f, 14f, framePaint)
+        framePaint.strokeWidth = 7f
+        framePaint.color = Color.parseColor(ACCENT_GOLD)
+        canvas.drawRoundRect(RectF(box.left - 7f, box.top - 7f, box.right + 7f, box.bottom + 7f), 20f, 20f, framePaint)
     }
 
     // Every line starts from where the one above it ended, so a name that wraps onto a
     // second line pushes the rest down instead of landing on it.
     val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor(if (reversed) TEXT_REVERSED else ACCENT_GOLD)
+        color = Color.parseColor(PALE_GOLD)
         textSize = 58f
         textAlign = Paint.Align.CENTER
         typeface = ResourcesCompat.getFont(context, R.font.cinzel_decorative_bold)
@@ -173,7 +185,7 @@ private fun renderShareBitmap(context: Context, wc: WeightedCard, headline: Stri
 
     y += 76f
     val headlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor(if (reversed) ACCENT_TENSION_ROSE else TEXT_IVORY)
+        color = Color.parseColor(TEXT_IVORY)
         textSize = 46f
         textAlign = Paint.Align.CENTER
         typeface = ResourcesCompat.getFont(context, R.font.cormorant_garamond_bold)
@@ -181,12 +193,12 @@ private fun renderShareBitmap(context: Context, wc: WeightedCard, headline: Stri
     drawWrappedText(canvas, headline, centerX, y, width - 180f, headlinePaint)
 
     val signaturePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor(TEXT_DIM_IVORY)
+        color = Color.parseColor(TEXT_MIST)
         textSize = 36f
         textAlign = Paint.Align.CENTER
         typeface = ResourcesCompat.getFont(context, R.font.cormorant_garamond_medium)
     }
-    canvas.drawText("✦ Astro Tarot ✦", centerX, height - 80f, signaturePaint)
+    canvas.drawText("Astro Tarot", centerX, height - 80f, signaturePaint)
 
     return bitmap
 }

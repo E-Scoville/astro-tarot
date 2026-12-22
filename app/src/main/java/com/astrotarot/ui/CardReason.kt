@@ -2,6 +2,8 @@ package com.astrotarot.ui
 
 import com.astrotarot.engine.domain.model.AspectType
 import com.astrotarot.engine.domain.model.CelestialBody
+import com.astrotarot.engine.domain.model.PlanetPosition
+import com.astrotarot.engine.domain.model.TarotCard
 import com.astrotarot.engine.domain.model.TransitNatalAspect
 import com.astrotarot.engine.domain.model.WeightedCard
 
@@ -18,9 +20,8 @@ private val GLYPHS: Map<CelestialBody, String> = mapOf(
     CelestialBody.SUN to "☉",
     CelestialBody.MOON to "☽",
     CelestialBody.MERCURY to "☿",
-    // The \uFE0E asks for the plain symbol: on its own, a phone may swap in a colored emoji.
-    CelestialBody.VENUS to "♀\uFE0E",
-    CelestialBody.MARS to "♂\uFE0E",
+    CelestialBody.VENUS to "♀",
+    CelestialBody.MARS to "♂",
     CelestialBody.JUPITER to "♃",
     CelestialBody.SATURN to "♄",
     CelestialBody.URANUS to "♅",
@@ -28,7 +29,7 @@ private val GLYPHS: Map<CelestialBody, String> = mapOf(
     CelestialBody.PLUTO to "♇",
 )
 
-/** "☿" for Mercury. */
+/** "☿" for Mercury. Set it in AstroSymbolsFamily, or a phone may show a colored emoji. */
 val CelestialBody.glyph: String get() = GLYPHS.getValue(this)
 
 /** "SATURN" → "Saturn". */
@@ -76,18 +77,21 @@ private fun frictionPhrase(planet: CelestialBody, marker: String?): String {
  * lower-than-average chance and it was drawn anyway. The retrograde or tense angle is
  * looked up afterwards as colour. It is not what turned the card, so nothing here
  * says that it is.
+ *
+ * @param positions the sky it was drawn under, to say which sign the planet was in
  */
-fun cardReason(wc: WeightedCard): CardReason {
+fun cardReason(wc: WeightedCard, positions: List<PlanetPosition> = emptyList()): CardReason {
     val natal = wc.natalContact
     val planet = wc.primaryInfluence
+    val spot = positions.find { it.planet == planet }
     return when {
         natal != null && wc.reversed -> CardReason(
-            "${natal.transiting.glyph} ${natalContactPhrase(natal)}",
+            natalContactPhrase(natal),
             "That contact with your birth chart favored this card. The sky as a whole " +
                 "gave it long odds, so it landed reversed.",
         )
         natal != null -> CardReason(
-            "${natal.transiting.glyph} ${natalContactPhrase(natal)}",
+            natalContactPhrase(natal),
             "That contact with your birth chart gave this card extra weight.",
         )
         wc.reversed && planet != null -> CardReason(
@@ -100,8 +104,11 @@ fun cardReason(wc: WeightedCard): CardReason {
             "The sky gave this card long odds, and it came anyway.",
         )
         planet != null -> CardReason(
-            "${planet.glyph} ${planet.displayName} pulled this card",
-            "Of everything overhead, ${planet.inSentence} did the most to bring it forward.",
+            planet.inSentence.replaceFirstChar { it.uppercase() } +
+                (spot?.let { ", in ${signName(it.longitude)}," } ?: "") + " pulled this card",
+            if (spot != null && wc.card.covers(spot.longitude))
+                "It is crossing the part of the sky that the ${wc.card.name.removePrefix("The ")} belongs to."
+            else "Of everything overhead, ${planet.inSentence} did the most to bring it forward.",
         )
         else -> CardReason(
             "No single planet called this card",
@@ -110,12 +117,24 @@ fun cardReason(wc: WeightedCard): CardReason {
     }
 }
 
-/** The short line under a card in the spread: the planet behind [cardReason], or null. */
-fun cardInfluenceCaption(wc: WeightedCard): String? {
-    wc.natalContact?.let {
-        return "${it.transiting.glyph} ${it.transiting.displayName} · your ${it.natal.displayName}"
+/** Whether [longitude] falls in this card's own stretch of the zodiac, if it has one. */
+private fun TarotCard.covers(longitude: Double): Boolean {
+    val start = longitudeRangeStart ?: return false
+    val end = longitudeRangeEnd ?: return false
+    return if (start <= end) longitude >= start && longitude < end else longitude >= start || longitude < end
+}
+
+/** The planet to point at when explaining this card, or null when there is none. */
+val WeightedCard.namedPlanet: CelestialBody?
+    get() = natalContact?.transiting ?: primaryInfluence
+
+/** The short line under a card in the spread. It names the same planet as [cardReason]. */
+fun cardInfluenceCaption(wc: WeightedCard): String {
+    val planet = wc.natalContact?.let { "${it.transiting.displayName}, your ${it.natal.displayName}" }
+        ?: wc.primaryInfluence?.displayName
+    return when {
+        wc.reversed && planet != null -> "Reversed · $planet"
+        wc.reversed                   -> "Reversed"
+        else                          -> planet ?: "No single planet"
     }
-    val planet = wc.primaryInfluence ?: return null
-    return listOfNotNull(planet.glyph, planet.displayName, wc.reversalMarker.takeIf { wc.reversed })
-        .joinToString(" ")
 }

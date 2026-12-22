@@ -13,6 +13,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
@@ -70,6 +71,8 @@ data class ReadingRecord(
     val cards: List<SavedCard>,
     val sky: SavedSky? = null,
     val spread: SavedSpread? = null,
+    /** The place's name, when the reader chose one by name. */
+    val placeName: String? = null,
 )
 
 interface ReadingHistoryStore {
@@ -143,6 +146,7 @@ class FileReadingHistoryStore(
             // back to recomputation rather than costing the whole reading.
             sky    = o["sky"]?.let { runCatching { parseSky(it.jsonObject) }.getOrNull() },
             spread = o["spread"]?.let { runCatching { parseSpread(it.jsonObject) }.getOrNull() },
+            placeName = (o["placeName"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
         )
     }
 
@@ -205,6 +209,7 @@ class FileReadingHistoryStore(
                     put("lat", r.lat)
                     put("lon", r.lon)
                     put("spreadId", r.spreadId)
+                    r.placeName?.let { put("placeName", it) }
                     put("cards", buildJsonArray {
                         for (c in r.cards) {
                             add(buildJsonObject {

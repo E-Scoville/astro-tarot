@@ -141,6 +141,23 @@ class EngineReadingBuilderTest {
     }
 
     @Test
+    fun `the place's name survives a save, a write to disk and a reopen`() {
+        val file = File.createTempFile("history", ".json").apply { delete() }
+        val built = EngineReadingBuilder.build(38.7, -9.1, 1720000000000L, Spreads.ANGLES)
+            .copy(placeName = "Lisbon, Portugal")
+
+        FileReadingHistoryStore(file).save(built.toRecord(savedAt = 7L))
+
+        val reopened = EngineReadingBuilder.restore(FileReadingHistoryStore(file).load().single())
+        assertEquals("Lisbon, Portugal", reopened.placeName)
+    }
+
+    @Test
+    fun `a reading saved before place names were kept has none`() {
+        assertEquals(null, EngineReadingBuilder.restore(record()).placeName)
+    }
+
+    @Test
     fun `a reopened reading gets its questions back`() {
         val built = EngineReadingBuilder.build(40.2338, -111.6585, 1720000000000L, Spreads.ANGLES)
         val reopened = EngineReadingBuilder.restore(built.toRecord())

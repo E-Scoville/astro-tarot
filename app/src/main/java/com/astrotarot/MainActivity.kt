@@ -48,6 +48,7 @@ import com.astrotarot.ui.screens.DiscardReadingDialog
 import com.astrotarot.ui.screens.InfoScreen
 import com.astrotarot.ui.screens.LoadingScreen
 import com.astrotarot.ui.screens.ReadingScreen
+import com.astrotarot.ui.screens.SettingsScreen
 import com.astrotarot.ui.screens.WelcomeScreen
 import com.astrotarot.ui.theme.AstroTarotTheme
 import kotlinx.coroutines.launch
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
                 val dailySkyTime by dailySkyStore.reminderTime.collectAsState()
                 val choices by vm.choices.collectAsState()
                 var showInfo by rememberSaveable { mutableStateOf(false) }
+                var showSettings by rememberSaveable { mutableStateOf(false) }
                 // True while a "Discard this reading?" prompt is up, guarding the exit
                 // from an unsaved Success state (New Reading button or back gesture).
                 var pendingDiscard by rememberSaveable { mutableStateOf(false) }
@@ -146,7 +148,7 @@ class MainActivity : ComponentActivity() {
                     val spread = if (todaysSky) Spreads.SINGLE else choices.spread
                     val place = choices.place
                     if (place != null) {
-                        vm.startReadingAt(place.latitude, place.longitude, timestamp, spread)
+                        vm.startReadingAt(place.latitude, place.longitude, timestamp, spread, place.name)
                     } else {
                         vm.startReading(timestamp, spread)
                     }
@@ -182,6 +184,7 @@ class MainActivity : ComponentActivity() {
                     if (pendingTodaysSky) {
                         pendingTodaysSky = false
                         showInfo = false
+                        showSettings = false
                         val open = state as? ReadingUiState.Success
                         if (open != null && !open.isSaved) {
                             todaysSkyAfterDiscard = true
@@ -256,11 +259,12 @@ class MainActivity : ComponentActivity() {
                 // is left untouched. While a reading is loading, back cancels the
                 // in-flight work instead of exiting the app entirely.
                 BackHandler(enabled = showInfo) { showInfo = false }
+                BackHandler(enabled = showSettings) { showSettings = false }
                 BackHandler(
-                    enabled = !showInfo &&
+                    enabled = !showInfo && !showSettings &&
                         (state is ReadingUiState.FetchingLocation || state is ReadingUiState.Calculating),
                 ) { vm.cancel() }
-                BackHandler(enabled = !showInfo && state is ReadingUiState.Success) { requestLeaveReading() }
+                BackHandler(enabled = !showInfo && !showSettings && state is ReadingUiState.Success) { requestLeaveReading() }
 
                 if (pendingDiscard) {
                     DiscardReadingDialog(
@@ -274,6 +278,15 @@ class MainActivity : ComponentActivity() {
                         },
                         onDismiss = { pendingDiscard = false },
                     )
+                }
+
+                fun restorePurchases() {
+                    billingScope.launch {
+                        storeBusy = true
+                        storeMessage = null
+                        storeMessage = restoreMessage(billingManager.restorePurchases())
+                        storeBusy = false
+                    }
                 }
 
                 if (showFullSky) {
@@ -294,14 +307,7 @@ class MainActivity : ComponentActivity() {
                                 storeBusy = false
                             }
                         },
-                        onRestore = {
-                            billingScope.launch {
-                                storeBusy = true
-                                storeMessage = null
-                                storeMessage = restoreMessage(billingManager.restorePurchases())
-                                storeBusy = false
-                            }
-                        },
+                        onRestore = { restorePurchases() },
                         onDismiss = { showFullSky = false },
                     )
                 }
@@ -310,6 +316,7 @@ class MainActivity : ComponentActivity() {
                 // state itself, so saving a reading does not fade it into itself.
                 val screen = when {
                     showInfo -> Screen.INFO
+                    showSettings -> Screen.SETTINGS
                     state is ReadingUiState.Success -> Screen.READING
                     state is ReadingUiState.FetchingLocation || state is ReadingUiState.Calculating -> Screen.LOADING
                     else -> Screen.WELCOME
@@ -327,6 +334,25 @@ class MainActivity : ComponentActivity() {
                         devUnlocked = fullSkyUnlocked,
                         onToggleDevUnlock = { billingManager.setEntitlementForTesting(it) },
                     )
+                } else if (shown == Screen.SETTINGS) {
+                    SettingsScreen(
+                        onBack = { showSettings = false },
+                        modifier = Modifier.fillMaxSize(),
+                        fullSkyUnlocked = fullSkyUnlocked,
+                        onShowFullSky = { storeMessage = null; showFullSky = true },
+                        // The answer is shown on the Full Sky page.
+                        onRestorePurchases = { showFullSky = true; restorePurchases() },
+                        natalEnabled = natalEnabled,
+                        onNatalEnabledChange = { natalStore.setReadAgainstChart(it) },
+                        birthData = birthData,
+                        onSaveBirthData = { natalStore.setBirthData(it) },
+                        onClearBirthData = { natalStore.clearBirthData() },
+                        reminderEnabled = dailySkyEnabled,
+                        onReminderEnabledChange = onDailySkyEnabledChange,
+                        reminderTime = dailySkyTime,
+                        onReminderTimeChange = onDailySkyTimeChange,
+                        notificationsDenied = notificationsDenied,
+                    )
                 } else {
                     when (s) {
                         is ReadingUiState.Idle,
@@ -336,23 +362,14 @@ class MainActivity : ComponentActivity() {
                                 choices = choices,
                                 onChoicesChange = { vm.updateChoices(it) },
                                 onDraw = { requestDraw(todaysSky = false) },
+                                onTodaysCard = { requestDraw(todaysSky = true) },
                                 onShowInfo = { showInfo = true },
+                                onShowSettings = { showSettings = true },
                                 history = history,
                                 onRestoreReading = { vm.restoreReading(it) },
                                 onDeleteReading = { vm.deleteReading(it) },
                                 fullSkyUnlocked = fullSkyUnlocked,
                                 onUnlockRequested = { storeMessage = null; showFullSky = true },
-                                natalEnabled = natalEnabled,
-                                onNatalEnabledChange = { natalStore.setReadAgainstChart(it) },
-                                birthData = birthData,
-                                onSaveBirthData = { natalStore.setBirthData(it) },
-                                onClearBirthData = { natalStore.clearBirthData() },
-                                onTodaysSky = { requestDraw(todaysSky = true) },
-                                dailySkyEnabled = dailySkyEnabled,
-                                dailySkyTime = dailySkyTime,
-                                onDailySkyEnabledChange = onDailySkyEnabledChange,
-                                onDailySkyTimeChange = onDailySkyTimeChange,
-                                dailySkyPermissionDenied = notificationsDenied,
                                 modifier = Modifier.fillMaxSize(),
                             )
 
@@ -434,7 +451,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { WELCOME, LOADING, READING, INFO }
+private enum class Screen { WELCOME, LOADING, READING, INFO, SETTINGS }
 
 private fun ReadingUiState.belongsTo(screen: Screen): Boolean = when (this) {
     is ReadingUiState.Idle, is ReadingUiState.Error -> screen == Screen.WELCOME
