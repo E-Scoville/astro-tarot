@@ -1,6 +1,7 @@
 package com.astrotarot.engine.data
 
 import com.astrotarot.engine.domain.model.ArcanaType
+import com.astrotarot.engine.domain.model.Spreads
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,5 +52,23 @@ class FullDeckTest {
             "Majors missing both associatedBody and associatedSign: ${missing.map { it.name }}",
             missing.isEmpty()
         )
+    }
+
+    @Test
+    fun `every meaning is written in sentences and is not shared with another card`() {
+        val meanings = FULL_DECK.flatMap { listOf(it.baseDescription, it.reversedDescription) }
+        assertEquals(156, meanings.distinct().size)
+        for (m in meanings) {
+            assertTrue("not a sentence: $m", m.first().isUpperCase() && m.last() == '.')
+            assertTrue("too short to be more than keywords: $m", m.split(" ").size >= 8)
+            assertTrue("too long for the card page: $m", m.length <= 140)
+        }
+    }
+
+    @Test
+    fun `every place in every spread asks a question`() {
+        for (spread in Spreads.ALL) for (position in spread.positions) {
+            assertTrue("${spread.name} / ${position.label}", position.prompt.endsWith("?"))
+        }
     }
 }
