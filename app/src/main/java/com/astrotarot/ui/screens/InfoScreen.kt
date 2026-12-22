@@ -1,32 +1,37 @@
 package com.astrotarot.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.astrotarot.ui.theme.DimIvory
+import com.astrotarot.ui.art.ArtPage
+import com.astrotarot.ui.art.LilyFoot
+import com.astrotarot.ui.art.PageTitle
+import com.astrotarot.ui.art.TextLink
+import com.astrotarot.ui.art.Wave
+import com.astrotarot.ui.theme.Cream
 import com.astrotarot.ui.theme.Gold
+import com.astrotarot.ui.theme.PaleGold
+import com.astrotarot.ui.theme.SkyMist
 
 @Composable
 fun InfoScreen(
@@ -38,37 +43,18 @@ fun InfoScreen(
     devUnlocked: Boolean = false,
     onToggleDevUnlock: (Boolean) -> Unit = {},
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp),
-    ) {
-        Spacer(Modifier.height(12.dp))
-
-        TextButton(onClick = onBack) {
-            Text("← Back", color = Gold, style = MaterialTheme.typography.bodyMedium)
-        }
-
+    ArtPage(modifier) { unit ->
+        Column(Modifier.padding(horizontal = 32.dp)) {
         Spacer(Modifier.height(8.dp))
-
-        Text(
-            text = "HOW IT WORKS",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            letterSpacing = 4.sp,
-        )
-
-        Spacer(Modifier.height(4.dp))
-
+        TextLink("‹  Back", onBack, color = Cream)
+        PageTitle("How it works", Modifier.fillMaxWidth())
         Text(
             text = "The theory behind the readings",
             style = MaterialTheme.typography.bodySmall,
-            color = DimIvory,
+            color = SkyMist,
             fontStyle = FontStyle.Italic,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Spacer(Modifier.height(24.dp))
@@ -112,11 +98,38 @@ fun InfoScreen(
         InfoSection(
             title = "How the Reading Works",
             body = """
-                When you draw a reading, the app quietly consults the actual sky above you — the real positions of the Sun, Moon, and planets at this moment and place, with no internet connection required.
+                When you draw a reading, Astro Tarot works out where the Sun, Moon and planets stand at that moment and place. It does this on your phone, with no internet connection.
 
-                Every card carries a weight, and that weight shifts with the heavens. Cards whose celestial rulers are active, well-placed, or forming strong angles with other planets are drawn toward you more readily. The three cards that emerge are not chosen at random — they are the ones the sky is most insistently offering.
+                Every card can appear, but not equally. Cards tied to what the planets are doing right now carry more weight, so they come up more often. Chance still makes the draw.
 
-                The result is a snapshot of the celestial moment, translated into the symbolic language of Tarot.
+                Tap any card to see what brought it. When no planet can fairly be named, it says so.
+            """.trimIndent(),
+        )
+
+        InfoSection(
+            title = "Reversed Cards",
+            body = """
+                A card can land upside down. This happens when it arrives against the odds: the sky was giving it less weight than the average card, and it was drawn anyway. The longer the odds, the likelier it is to be reversed.
+
+                A reversed card is not a bad card. Read it as the same energy turned inward, held back, or still finding its way out.
+            """.trimIndent(),
+        )
+
+        InfoSection(
+            title = "The Spreads",
+            body = """
+                A spread gives each card a place, and each place asks something different. One card speaks to the moment. The Three Angles look at you, your calling, and your roots, using the parts of the sky that are rising, overhead, and underfoot.
+
+                The Seven Planets gives one card to each planet the ancients knew. The Twelve Houses gives one to each area of life. Both are part of the Full Sky.
+            """.trimIndent(),
+        )
+
+        InfoSection(
+            title = "Your Birth Chart",
+            body = """
+                Your birth chart is the sky as it stood when you were born. When a planet overhead today meets a planet in your chart, astrologers take it as a sign that its themes are awake in your life.
+
+                With the Full Sky you can add your birth details, and those meetings weigh on your draws too. Your details stay on this phone.
             """.trimIndent(),
         )
 
@@ -129,18 +142,12 @@ fun InfoScreen(
             """.trimIndent(),
         )
 
-        Spacer(Modifier.height(32.dp))
-
-        HorizontalDivider(color = DimIvory.copy(alpha = 0.2f))
-
-        Spacer(Modifier.height(16.dp))
-
         Text(
             text = "Card attributions follow the Western Hermetic tradition. Card imagery is from the Rider-Waite-Smith deck (1909), now in the public domain.",
             style = MaterialTheme.typography.bodySmall,
-            color = DimIvory.copy(alpha = 0.5f),
+            color = SkyMist,
             fontStyle = FontStyle.Italic,
-            lineHeight = 18.sp,
+            lineHeight = 22.sp,
         )
 
         if (showDevTools) {
@@ -163,48 +170,41 @@ fun InfoScreen(
                 Text(
                     text = "Full Sky unlocked",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = DimIvory,
+                    color = SkyMist,
                 )
-                Switch(
-                    checked = devUnlocked,
-                    onCheckedChange = onToggleDevUnlock,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Gold,
-                        checkedTrackColor = Gold.copy(alpha = 0.4f),
-                    ),
-                )
+                Box(Modifier.toggleable(devUnlocked, role = Role.Switch, onValueChange = onToggleDevUnlock)) {
+                    ArtSwitch(devUnlocked)
+                }
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Toggles the premium entitlement locally, with no purchase, so premium features and their locked states can both be tested. Debug builds only — never present in release.",
                 style = MaterialTheme.typography.bodySmall,
-                color = DimIvory.copy(alpha = 0.6f),
+                color = SkyMist,
                 fontStyle = FontStyle.Italic,
-                lineHeight = 18.sp,
+                lineHeight = 22.sp,
             )
         }
 
-        Spacer(Modifier.height(40.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        LilyFoot(unit)
     }
 }
 
 @Composable
 private fun InfoSection(title: String, body: String) {
     Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.Bold,
-        color = Gold,
-        letterSpacing = 1.5.sp,
+        text = title,
+        style = MaterialTheme.typography.titleLarge,
+        color = PaleGold,
+        modifier = Modifier.semantics { heading() },
     )
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(6.dp))
     Text(
         text = body,
         style = MaterialTheme.typography.bodyMedium,
-        color = DimIvory,
-        lineHeight = 22.sp,
+        color = Cream,
     )
-    Spacer(Modifier.height(24.dp))
-    HorizontalDivider(color = DimIvory.copy(alpha = 0.15f))
-    Spacer(Modifier.height(24.dp))
+    Wave(Modifier.padding(vertical = 16.dp))
 }

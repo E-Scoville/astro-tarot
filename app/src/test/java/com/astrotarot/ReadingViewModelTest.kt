@@ -10,6 +10,8 @@ import com.astrotarot.engine.domain.model.NatalChart
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
 import com.astrotarot.engine.domain.model.WeightedCard
+import com.astrotarot.ui.ChosenPlace
+import com.astrotarot.ui.DrawChoices
 import com.astrotarot.ui.ReadingUiState
 import com.astrotarot.ui.ReadingViewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -240,7 +242,7 @@ class ReadingViewModelTest {
     }
 
     @Test
-    fun `location failure produces Error state with message`() = runTest(dispatcher) {
+    fun `location failure asks for a place in words meant for the reader`() = runTest(dispatcher) {
         val vm = viewModel(location = FakeLocationProvider(error = Exception("GPS off")))
 
         vm.startReading()
@@ -248,7 +250,9 @@ class ReadingViewModelTest {
 
         val state = vm.state.value
         assertTrue(state is ReadingUiState.Error)
-        assertEquals("GPS off", (state as ReadingUiState.Error).message)
+        // The exception's own message is for developers and must not reach the screen.
+        assertEquals(ReadingViewModel.LOCATION_FAILED, (state as ReadingUiState.Error).message)
+        assertTrue(state.needsPlace)
     }
 
     @Test
@@ -275,7 +279,8 @@ class ReadingViewModelTest {
 
         val state = vm.state.value
         assertTrue(state is ReadingUiState.Error)
-        assertEquals("ephemeris out of range", (state as ReadingUiState.Error).message)
+        assertEquals(ReadingViewModel.CALCULATION_FAILED, (state as ReadingUiState.Error).message)
+        assertFalse("choosing a place would not help here", state.needsPlace)
     }
 
     @Test
@@ -449,5 +454,44 @@ class ReadingViewModelTest {
         assertTrue(vm.state.value is ReadingUiState.Success)
         assertTrue("the 5-arg build overload must be used", builder.natalChartCaptured)
         assertNull(builder.lastNatalChart)
+    }
+
+    @Test
+    fun `a failed save says so, and a retry clears it`() = runTest(dispatcher) {
+        val history = FakeHistoryStore().apply { failOnSave = true }
+        val vm = viewModel(history = history)
+        vm.startReading()
+        testScheduler.advanceUntilIdle()
+
+        vm.saveCurrentReading(savedAt = 500L)
+        testScheduler.advanceUntilIdle()
+        assertTrue((vm.state.value as ReadingUiState.Success).saveFailed)
+
+        history.failOnSave = false
+        vm.saveCurrentReading(savedAt = 501L)
+        testScheduler.advanceUntilIdle()
+        val state = vm.state.value as ReadingUiState.Success
+        assertTrue(state.isSaved)
+        assertFalse(state.saveFailed)
+    }
+
+    @Test
+    fun `the choices for a draw outlive the reading`() = runTest(dispatcher) {
+        val vm = viewModel()
+        val chosen = DrawChoices(spreadId = "single", place = ChosenPlace("Lisbon", 38.7, -9.1))
+        vm.updateChoices(chosen)
+
+        vm.startReadingAt(38.7, -9.1, spread = chosen.spread)
+        testScheduler.advanceUntilIdle()
+        vm.reset()
+
+        assertEquals(chosen, vm.choices.value)
+    }
+
+    @Test
+    fun `denied location access asks for a place`() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.onLocationDenied()
+        assertTrue((vm.state.value as ReadingUiState.Error).needsPlace)
     }
 }

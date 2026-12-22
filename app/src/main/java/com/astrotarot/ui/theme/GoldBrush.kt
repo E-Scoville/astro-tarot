@@ -1,12 +1,10 @@
 package com.astrotarot.ui.theme
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 
-// Horizontal gilt-lettering gradient: pale → deep → pale reads as metallic
-val GoldTextBrush = Brush.linearGradient(
-    colors = listOf(PaleGold, Gold, DeepGold, Gold, PaleGold),
-)
+val GoldFrameBrush = Brush.linearGradient(listOf(PaleGold, Gold, DeepGold))
 
-val GoldFrameBrush = Brush.linearGradient(
-    colors = listOf(PaleGold, Gold, DeepGold),
-)
+/** The same gilding, lit from the top left corner of [bounds]. */
+fun goldBrush(bounds: Rect): Brush =
+    Brush.linearGradient(listOf(PaleGold, Gold, DeepGold), bounds.topLeft, bounds.bottomRight)

@@ -55,35 +55,33 @@ val PLANET_LORE = mapOf(
         "A card Pluto brings does not concern small things."),
 )
 
+// These open both from a card and from the list of the day's aspects, so they speak of the
+// two planets and never of "this card". None of them says it turns a card reversed: that
+// comes from long odds (see TarotAstrologyEngine.rollReversed).
 val ASPECT_LORE = mapOf(
     AspectType.CONJUNCTION to Lore("☌", "Conjunction",
-        "Two planets standing at the same degree of the sky, their natures fused into a " +
-        "single force. Whatever they touch is intensified — this card was not whispered " +
-        "into your reading but pushed."),
+        "Two planets standing at the same place in the sky, their natures fused into a " +
+        "single force. Whatever they touch is intensified, for better or worse."),
     AspectType.SEXTILE to Lore("✶", "Sextile",
-        "Two planets set sixty degrees apart, a spacing the tradition reads as opportunity: " +
-        "energies that cooperate willingly when invited. This card arrives on friendly " +
-        "terms — an opening, if you take it."),
+        "Two planets sixty degrees apart, a spacing the tradition reads as opportunity. " +
+        "They cooperate willingly, but only when invited: an opening, if you take it."),
     AspectType.TRINE to Lore("△", "Trine",
         "Two planets a third of the sky apart, the most harmonious angle the heavens make. " +
-        "Their natures flow into each other without resistance, and the card they favor " +
-        "comes to you with ease — perhaps too much ease to be examined closely."),
+        "Their natures flow together without resistance, sometimes so easily that the gift " +
+        "goes unnoticed."),
     AspectType.SQUARE to Lore("□", "Square",
         "Two planets at right angles, each blocking the other's road. The old astrologers " +
-        "read the square as friction — energy that grinds and forces a choice. A card marked " +
-        "by a square appears against the current of the sky: it fights its way into your " +
-        "reading, and turns reversed in the struggle."),
+        "read the square as friction: energy that grinds, and forces a choice."),
     AspectType.OPPOSITION to Lore("☍", "Opposition",
-        "Two planets facing each other across the whole of the heavens, pulling in contrary " +
-        "directions like a rope drawn taut. A card under opposition stands at the center of " +
-        "that tension — reversed, because the sky itself is divided about it."),
+        "Two planets facing each other across the whole of the heavens, pulling like a rope " +
+        "drawn taut. The tradition reads it as a tension to be balanced, not won."),
 )
 
 val RETROGRADE_LORE = Lore("℞", "Retrograde",
-    "A planet appearing to move backward against the stars — an illusion of orbit, but the " +
-    "tradition has always read it as a power turned inward, delayed, or under revision. " +
-    "A card whose ruler is retrograde arrives reversed: its energy is present but withheld, " +
-    "working beneath the surface until the planet turns forward again.")
+    "A planet appearing to move backward against the stars. It is an illusion of orbit, but " +
+    "the tradition has always read it as a power turned inward, delayed, or under revision. " +
+    "When a card falls reversed under a retrograde, read its energy as turned inward: " +
+    "present, but not yet spoken.")
 
 /** Lore for the marker attached to a reversed card ("℞" or an aspect symbol). */
 fun markerLore(marker: String?): Lore? = when (marker) {

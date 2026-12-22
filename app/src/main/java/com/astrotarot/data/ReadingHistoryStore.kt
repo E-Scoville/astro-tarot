@@ -4,6 +4,7 @@ import com.astrotarot.engine.domain.model.Aspect
 import com.astrotarot.engine.domain.model.AspectType
 import com.astrotarot.engine.domain.model.CelestialBody
 import com.astrotarot.engine.domain.model.PlanetPosition
+import com.astrotarot.engine.domain.model.TransitNatalAspect
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
@@ -32,6 +34,9 @@ data class SavedCard(
     val reversed: Boolean,
     val primaryInfluence: String?,   // CelestialBody name, or null
     val reversalMarker: String?,
+    // The birth-chart contact the card was shown with. Null for a sky-only reading, and
+    // for readings saved before this was recorded.
+    val natalContact: TransitNatalAspect? = null,
 )
 
 /** The sky as it stood when the reading was taken. */
@@ -66,6 +71,8 @@ data class ReadingRecord(
     val cards: List<SavedCard>,
     val sky: SavedSky? = null,
     val spread: SavedSpread? = null,
+    /** The place's name, when the reader chose one by name. */
+    val placeName: String? = null,
 )
 
 interface ReadingHistoryStore {
@@ -120,6 +127,9 @@ class FileReadingHistoryStore(
                 reversed         = card.getValue("reversed").jsonPrimitive.boolean,
                 primaryInfluence = card["primaryInfluence"]?.jsonPrimitive?.takeIf { it.isString }?.content,
                 reversalMarker   = card["reversalMarker"]?.jsonPrimitive?.takeIf { it.isString }?.content,
+                // An unreadable contact costs only the line it would have shown.
+                natalContact     = card["natalContact"]
+                    ?.let { runCatching { parseNatalContact(it.jsonObject) }.getOrNull() },
             )
         }
         // A reading with no cards cannot be reopened, so it is not worth keeping.
@@ -136,8 +146,16 @@ class FileReadingHistoryStore(
             // back to recomputation rather than costing the whole reading.
             sky    = o["sky"]?.let { runCatching { parseSky(it.jsonObject) }.getOrNull() },
             spread = o["spread"]?.let { runCatching { parseSpread(it.jsonObject) }.getOrNull() },
+            placeName = (o["placeName"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
         )
     }
+
+    private fun parseNatalContact(o: JsonObject) = TransitNatalAspect(
+        transiting = CelestialBody.valueOf(o.getValue("transiting").jsonPrimitive.content),
+        natal      = CelestialBody.valueOf(o.getValue("natal").jsonPrimitive.content),
+        type       = AspectType.valueOf(o.getValue("type").jsonPrimitive.content),
+        orb        = o.getValue("orb").jsonPrimitive.double,
+    )
 
     private fun parseSky(o: JsonObject) = SavedSky(
         positions = o.getValue("positions").jsonArray.map { p ->
@@ -191,6 +209,7 @@ class FileReadingHistoryStore(
                     put("lat", r.lat)
                     put("lon", r.lon)
                     put("spreadId", r.spreadId)
+                    r.placeName?.let { put("placeName", it) }
                     put("cards", buildJsonArray {
                         for (c in r.cards) {
                             add(buildJsonObject {
@@ -199,6 +218,14 @@ class FileReadingHistoryStore(
                                 put("reversed", c.reversed)
                                 c.primaryInfluence?.let { put("primaryInfluence", it) }
                                 c.reversalMarker?.let { put("reversalMarker", it) }
+                                c.natalContact?.let { n ->
+                                    put("natalContact", buildJsonObject {
+                                        put("transiting", n.transiting.name)
+                                        put("natal", n.natal.name)
+                                        put("type", n.type.name)
+                                        put("orb", n.orb)
+                                    })
+                                }
                             })
                         }
                     })
