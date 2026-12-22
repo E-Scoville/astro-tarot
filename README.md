@@ -34,3 +34,5 @@ best explains the resistance.
 
 Standard Gradle Android build: `./gradlew :app:assembleDebug`. Tests:
 `./gradlew :engine:test :app:testDebugUnitTest`.
+
+Publishing: see [docs/release-steps.md](docs/release-steps.md).

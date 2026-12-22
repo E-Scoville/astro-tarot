@@ -27,10 +27,12 @@ reflects the app's actual behavior as implemented — it is not a template.
   history, and excluded from Android's device backup.
 - The app never sends your location, your readings, or any personal data to
   a server that we or anyone else operates. We do not have a server.
-- The only data that ever leaves your device is a place name you
+- The only information the app itself sends off your device is a place name you
   voluntarily type into the location search box, which is sent to your
   device's built-in geocoding service to look up its coordinates. Your
   actual saved location and readings are never included in that request.
+- If you buy the optional Full Sky unlock, Google Play handles the payment. The
+  app only learns whether you own it.
 - You can delete any or all of your data at any time from within the app,
   or by clearing the app's storage in Android settings.
 
@@ -60,19 +62,12 @@ transmitted to us or to any third party.
 Each reading you save — the date, time, and coordinates it was drawn for,
 the cards, and the sky (planetary positions and aspects) at that moment — is
 written to a single file in the app's private storage on your device. This
-history is uncapped and persists until you delete individual readings or
-clear the app's data; nothing is uploaded automatically.
+history persists until you delete individual readings or clear the app's
+data; nothing is uploaded.
 
-Because the app declares standard Android backup behavior and does not
-opt out of it, this file **may** be included in Android's own device backup
-(Android's Auto Backup to your Google Account) if you have that feature
-enabled at the operating-system level. That backup, if it occurs, is managed
-entirely by Android/Google under your Google Account's own backup settings —
-AstroTarot itself has no server and does not control, access, or receive a
-copy of that backup. If you disable Android's backup for the app (or for
-your device generally), no such copy is made. See Android's own
-documentation on "Back up or restore data on your Android device" for how to
-control this at the OS level.
+This file is **excluded from Android's device backup** (both cloud backup and
+device-to-device transfer), so readings do not move to a new phone and no copy
+of them is made in your Google Account.
 
 ### Birth data for "Your Sky" (optional)
 
@@ -91,8 +86,7 @@ Your birth data is:
   ephemeris calculation described above, against your birth moment instead
   of (or alongside) a reading's moment;
 - **excluded from Android's device backup** (both cloud backup and
-  device-to-device transfer), unlike the rest of the app's data, because it
-  is unusually sensitive. This exclusion is enforced at the OS level via the
+  device-to-device transfer), because it is unusually sensitive. This exclusion is enforced at the OS level via the
   app's backup rules, not left to your own backup settings.
 
 You can delete your birth data at any time with **"Forget my birth data"**
@@ -106,10 +100,17 @@ also removes it, along with everything else.
 If you type a place name into the location search field instead of using
 GPS or manual coordinates, the app sends the text you typed to your
 device's built-in geocoding service (Android's `Geocoder` API) to resolve it
-to a latitude/longitude. This is the only network request the app ever
-initiates. Only the search text you typed is sent — never your GPS location,
+to a latitude/longitude. This is the only network request the app itself
+makes; purchases go through Google Play (see below). Only the search text you typed is sent — never your GPS location,
 your saved coordinates, or any reading data. This lookup is skipped
 entirely if you use GPS or enter coordinates by hand.
+
+### Purchases (optional)
+
+The Full Sky unlock is sold through Google Play, which processes the payment
+under Google's own privacy policy. The app never sees your card or payment
+details. It asks Google Play whether you own the unlock, and stores that answer
+on your device.
 
 ## What the app does not do
 

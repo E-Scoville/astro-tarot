@@ -76,9 +76,9 @@ behind every draw.
 > **Private by design**
 > No account, no login, no ads, no analytics, no third-party data sharing.
 > Your location is used only to compute the chart and is stored in your own
-> reading history, on your device. The only network request the app ever
-> makes is an optional place-name lookup if you type in a location instead of
-> using GPS — full details in our privacy policy.
+> reading history, on your device. The only thing the app itself
+> sends anywhere is an optional place-name lookup if you type in a location
+> instead of using GPS — full details in our privacy policy.
 >
 > **Art Nouveau design**
 > A hand-tuned Art Nouveau interface built for the deck's public-domain
@@ -133,8 +133,7 @@ overclaim.
 7. **(Optional) Location entry** — GPS / search / manual entry options,
    captioned *"Works offline. Your location never leaves your phone."*
 
-Feature graphic (1024×500): the Art Nouveau border motif with the tagline
-"The sky sets the odds" over a single revealed card.
+Feature graphic (1024×500) and icon (512×512): in `docs/store-assets/`.
 
 ## Privacy / offline story (for the listing's data-safety-adjacent copy)
 
@@ -147,11 +146,8 @@ Feature graphic (1024×500): the Art Nouveau border motif with the tagline
   name uses the device's geocoding service, which sends the typed search
   text (not any saved coordinates) to resolve it to a location. Skip it
   entirely by using GPS or entering coordinates manually.
-- Reading history lives in the app's own storage; per Android's default
-  backup behavior it may be included in the device's Android backup if the
-  user has that enabled at the OS level, which the app does not add,
-  disable, or control beyond that OS default (see privacy policy for
-  detail).
+- Reading history lives in the app's own storage and is excluded from
+  Android's device backup.
 - Full detail: `docs/privacy-policy.md`, to be hosted at a stable URL and
   linked from the Play Console "Privacy policy" field (required because the
   app requests location permission).

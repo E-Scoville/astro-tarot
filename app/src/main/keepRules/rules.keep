@@ -20,14 +20,7 @@
 # covered by AGP/R8's built-in Compose keep rules. No other reflection,
 # Class.forName, or ServiceLoader usage was found in app/ or engine/.
 #
-# KNOWN GAP - NOT fixable from this file: ReadingScreen.kt's
-# FlippingTarotCard builds a drawable name at runtime
-# ("card_" + cardName -> context.resources.getIdentifier(...)) for all 78
-# card_*.png drawables, with no static R.drawable.card_* reference anywhere.
-# AGP 9's optimized resource shrinker (enabled together with R8 here) cannot
-# see that dynamic lookup and will very likely strip those drawables from a
-# real assembleRelease build, breaking card images at runtime even though
-# the build succeeds. Keeping resources safe from the shrinker is done via a
-# `tools:keep="@drawable/card_*"` entry in a resources XML (conventionally
-# res/raw/keep.xml), which is outside this agent's allowed file set - flagged
-# for the integrator/whoever owns app/src/main/res/** to add.
+# Images and sounds that are looked up by name at runtime (the 78 card_*
+# drawables, the ambient bed and the sound effects) are invisible to the
+# resource shrinker. They are kept by res/raw/keep.xml, so any new resource
+# loaded through getIdentifier() needs adding there.
