@@ -2,6 +2,8 @@ package com.astrotarot.ui
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.SoundPool
 import androidx.compose.runtime.compositionLocalOf
@@ -28,7 +30,7 @@ class SoundManager(context: Context) {
     // ── SoundPool for short SFX ───────────────────────────────────────────────
 
     private val pool = SoundPool.Builder()
-        .setMaxStreams(3)
+        .setMaxStreams(MAX_SFX_STREAMS)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -37,17 +39,18 @@ class SoundManager(context: Context) {
         )
         .build()
 
-    private var flipId   = 0
-    private var revealId = 0
+    // Assigned on the IO thread once loaded, read from the UI thread.
+    @Volatile private var flipId   = 0
+    @Volatile private var revealId = 0
     // Written from the SoundPool load-complete callback thread, read from the UI
     // thread in playFlip()/playReveal() — needs a thread-safe backing structure.
     private val ready    = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
-    // Rolling reveal-chime voice count, used to taper gain when many reveals fire
-    // close together (12-card spreads) so they don't sum into a muddy wash.
+    // Length of the current run of closely spaced reveal chimes, used to taper gain
+    // on big spreads (7 and 12 cards) so they don't sum into a muddy wash.
     // Accessed only from the UI thread (playReveal() call sites), no locking needed.
-    private var recentRevealCount = 0
-    private var recentRevealWindowStartMs = 0L
+    private var revealRunLength = 0
+    private var lastRevealMs = 0L
 
     // ── MediaPlayer for ambient bed ───────────────────────────────────────────
     //
@@ -59,14 +62,43 @@ class SoundManager(context: Context) {
 
     private var ambientPlayer: MediaPlayer? = null
 
+    // Everything below is touched only from the main thread.
+
+    // True between the activity's onResume and onPause. The bed finishes loading on
+    // its own schedule, so it checks this rather than assuming the app is still visible.
+    private var inForeground = false
+
+    // Another app was already playing when this one came to the front, or has taken
+    // over since. The bed stays quiet instead of cutting off someone's music.
+    private var yieldToOtherAudio = false
+    private var hasFocus = false
+
+    private val audioManager =
+        appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private val ambientAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+
+    private val focusRequest =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(ambientAttributes)
+            .setOnAudioFocusChangeListener { change -> onFocusChange(change) }
+            .build()
+
     var muted = false
         set(value) {
             field = value
-            if (value) ambientPlayer?.pause() else ambientPlayer?.start()
+            updateAmbient()
         }
 
     companion object {
-        private const val AMBIENT_VOL = 0.35f
+        // Levels are balanced against each other: a chime lands about 6 dB above the
+        // bed and a card flip about 3 dB below it. See docs/audio-attribution.md
+        // before changing one of them on its own.
+        private const val AMBIENT_VOL = 0.25f
+        private const val FLIP_GAIN = 0.60f
         private const val AMBIENT_RES_NAME = "ambient_bed"
         // Optional bundled one-shots in res/raw. When present they replace the
         // synthesized flip/reveal below; when absent, synthesis is used. Loaded
@@ -74,9 +106,14 @@ class SoundManager(context: Context) {
         // or the release resource shrinker will strip them (as with the cards).
         private const val FLIP_RES_NAME = "sfx_flip"
         private const val REVEAL_RES_NAME = "sfx_reveal"
-        private const val REVEAL_STACK_WINDOW_MS = 900L
-        private const val REVEAL_MAX_TAPERED_GAIN = 0.75f
-        private const val REVEAL_MIN_GAIN = 0.30f
+        // Twelve Houses overlaps up to 10 ringing chimes and 4 flips. With fewer
+        // streams than that, SoundPool cuts chimes off mid-ring.
+        private const val MAX_SFX_STREAMS = 16
+        // Three-card spreads reveal every 500 ms and larger ones every 200 ms, so
+        // only the larger ones count as a run and get tapered.
+        private const val REVEAL_RUN_GAP_MS = 400L
+        private const val REVEAL_MAX_GAIN = 0.65f
+        private const val REVEAL_MIN_GAIN = 0.26f
     }
 
     // ── Initialisation ────────────────────────────────────────────────────────
@@ -114,44 +151,87 @@ class SoundManager(context: Context) {
 
     // ── Public playback API ───────────────────────────────────────────────────
 
-    fun playFlip() { if (!muted && flipId in ready) pool.play(flipId, 0.60f, 0.60f, 1, 0, 1.0f) }
+    fun playFlip() {
+        if (muted || !inForeground || flipId !in ready) return
+        pool.play(flipId, FLIP_GAIN, FLIP_GAIN, 1, 0, 1.0f)
+    }
 
     fun playReveal() {
-        if (muted || revealId !in ready) return
-        val gain = tapedRevealGain()
+        if (muted || !inForeground || revealId !in ready) return
+        val gain = taperedRevealGain()
         pool.play(revealId, gain, gain, 1, 0, 1.0f)
     }
 
-    fun pauseDrone()  { ambientPlayer?.pause() }
-    fun resumeDrone() { if (!muted) ambientPlayer?.start() }
+    /** Call from onPause. */
+    fun pauseDrone() {
+        inForeground = false
+        updateAmbient()
+    }
+
+    /** Call from onResume. */
+    fun resumeDrone() {
+        inForeground = true
+        yieldToOtherAudio = audioManager.isMusicActive
+        updateAmbient()
+    }
+
+    /** Starts or pauses the bed to match the current state. Safe to call at any time. */
+    private fun updateAmbient() {
+        val player = ambientPlayer ?: return
+        if (inForeground && !muted && !yieldToOtherAudio) {
+            if (!hasFocus) {
+                hasFocus = audioManager.requestAudioFocus(focusRequest) ==
+                    AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+            if (hasFocus && !player.isPlaying) player.start()
+        } else {
+            if (player.isPlaying) player.pause()
+            if (hasFocus) {
+                audioManager.abandonAudioFocusRequest(focusRequest)
+                hasFocus = false
+            }
+        }
+    }
+
+    private fun onFocusChange(change: Int) {
+        when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                hasFocus = true
+                updateAmbient()
+            }
+            // Something else started playing for good. Stay quiet until the reader
+            // next comes back to the app.
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                yieldToOtherAudio = true
+                updateAmbient()
+            }
+            // A call or a voice prompt. Focus is still ours, and GAIN follows.
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+                ambientPlayer?.let { if (it.isPlaying) it.pause() }
+            // ..._CAN_DUCK needs nothing: Android lowers the volume itself.
+        }
+    }
 
     fun release() {
         scope.cancel()
         pool.release()
-        ambientPlayer?.apply { stop(); release() }
+        audioManager.abandonAudioFocusRequest(focusRequest)
+        hasFocus = false
+        ambientPlayer?.release()
         ambientPlayer = null
     }
 
     // ── Reveal chime stacking mitigation ──────────────────────────────────────
     //
-    // On large spreads (e.g. 12 cards) reveal chimes can fire in quick succession,
-    // and with SoundPool mixing multiple full-gain 528 Hz chimes on top of each
-    // other, the result sums into a muddy wash around ~68% combined amplitude.
-    // We taper per-call gain down as more reveals land within a short rolling
-    // window, so a burst of reveals settles into a softer, cleaner blend instead
-    // of each one fighting for the same headroom.
-    private fun tapedRevealGain(): Float {
+    // On large spreads the reveal chimes overlap heavily, and mixing many at full
+    // gain sums into a muddy wash. Each chime in a closely spaced run plays a step
+    // quieter than the last, down to a floor, so the run settles into a soft blend.
+    private fun taperedRevealGain(): Float {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - recentRevealWindowStartMs > REVEAL_STACK_WINDOW_MS) {
-            recentRevealWindowStartMs = now
-            recentRevealCount = 0
-        }
-        recentRevealCount += 1
-        // 1st chime in a window plays at full gain; each additional near-simultaneous
-        // chime steps down, floored so quiet reveals are still audible.
-        val step = (REVEAL_MAX_TAPERED_GAIN - REVEAL_MIN_GAIN) / 6f
-        val gain = REVEAL_MAX_TAPERED_GAIN - step * (recentRevealCount - 1)
-        return gain.coerceIn(REVEAL_MIN_GAIN, REVEAL_MAX_TAPERED_GAIN)
+        revealRunLength = if (now - lastRevealMs > REVEAL_RUN_GAP_MS) 0 else revealRunLength + 1
+        lastRevealMs = now
+        val step = (REVEAL_MAX_GAIN - REVEAL_MIN_GAIN) / 6f
+        return (REVEAL_MAX_GAIN - step * revealRunLength).coerceAtLeast(REVEAL_MIN_GAIN)
     }
 
     // ── MediaPlayer setup — ambient bed from res/raw (bundled file, optional) ──
@@ -166,15 +246,17 @@ class SoundManager(context: Context) {
             return
         }
         try {
-            ambientPlayer = MediaPlayer.create(appContext, resId)?.apply {
+            ambientPlayer = MediaPlayer.create(
+                appContext, resId, ambientAttributes, audioManager.generateAudioSessionId()
+            )?.apply {
                 isLooping = true
                 setVolume(AMBIENT_VOL, AMBIENT_VOL)
                 setOnErrorListener { _, what, extra ->
                     android.util.Log.e("SoundManager", "ambient MediaPlayer error what=$what extra=$extra")
                     false
                 }
-                if (!muted) start()
             }
+            updateAmbient()
         } catch (e: Exception) {
             android.util.Log.e("SoundManager", "failed to start ambient bed player", e)
             ambientPlayer = null

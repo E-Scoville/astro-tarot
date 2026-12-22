@@ -1,5 +1,8 @@
 # Sound Design Plan — Ambient Bed + SFX Polish
 
+> Kept for background. The files have since been chosen and the levels, stream count and
+> chime taper described in §4 have changed. `docs/audio-attribution.md` is current.
+
 **Status:** Plan + plumbing landed. No audio file has been chosen/downloaded yet — that step needs a
 human (or a follow-up session with real download access) to audition candidates and commit a file.
 I cannot fetch/play/verify audio myself; everything below is research based on public listing pages,
