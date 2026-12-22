@@ -4,107 +4,40 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import androidx.core.content.FileProvider
-import com.astrotarot.engine.domain.model.CelestialBody
+import androidx.core.content.res.ResourcesCompat
+import com.astrotarot.R
 import com.astrotarot.engine.domain.model.WeightedCard
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.Locale
 
-/**
- * "Why this card" headline + shareable-image generation for a revealed card.
- *
- * This is the app's signature moment: the transiting sky pulled a specific
- * card into the reading, and that fact should be both felt on-screen and
- * shareable outside the app. [influenceHeadline] is the single source of
- * truth for the headline wording so the on-screen reveal (ReadingScreen) and
- * the generated share image/text never drift apart.
- */
-
-private val SHARE_PLANET_GLYPHS: Map<CelestialBody, String> = mapOf(
-    CelestialBody.SUN to "☉",
-    CelestialBody.MOON to "☽",
-    CelestialBody.MERCURY to "☿",
-    CelestialBody.VENUS to "♀",
-    CelestialBody.MARS to "♂",
-    CelestialBody.JUPITER to "♃",
-    CelestialBody.SATURN to "♄",
-    CelestialBody.URANUS to "♅",
-    CelestialBody.NEPTUNE to "♆",
-    CelestialBody.PLUTO to "♇",
+/** The bundled art for a card, e.g. "The Fool" → R.drawable.card_the_fool; 0 if there is none. */
+fun cardImageRes(context: Context, cardName: String): Int = context.resources.getIdentifier(
+    "card_" + cardName.lowercase(Locale.ROOT).replace(" ", "_"), "drawable", context.packageName,
 )
-
-// Marker -> adjective for the reversed headline: "℞" retrograde, "□" square
-// tension, "☍" opposition; any other/unknown marker reads as generic tension.
-private fun adjectiveForMarker(marker: String?): String = when (marker) {
-    "℞" -> "retrograde"
-    "□" -> "square-crossed"
-    "☍" -> "opposed"
-    else -> "tension-crossed"
-}
-
-private fun planetTitleCase(planet: CelestialBody): String =
-    planet.name.lowercase().replaceFirstChar { it.uppercase() }
-
-/**
- * The prominent one-line "why this card" payoff.
- *
- * Sky-only (free) reading, e.g. "☿ Mercury retrograde pulled this card".
- *
- * "Your Sky" (natal) reading — when the card carries a transit-to-natal contact, the
- * payoff becomes personal and the natal chart is finally visible at the moment it paid
- * for it, e.g. "☿ Mercury retrograde, crossing your natal Moon" (or the upright
- * "☿ Mercury, crossing your natal Moon"). The named planet is the one already driving
- * the card; the natal body is the birth-chart planet it is contacting right now.
- *
- * Returns null only when the engine attached neither a primary influence nor a natal
- * contact to this card.
- */
-fun influenceHeadline(wc: WeightedCard): String? {
-    val natal = wc.natalContact
-    val planet = wc.primaryInfluence ?: natal?.transiting ?: return null
-    val glyph = SHARE_PLANET_GLYPHS[planet] ?: ""
-    val name = planetTitleCase(planet)
-
-    if (natal != null) {
-        val natalName = planetTitleCase(natal.natal)
-        // Only qualify with the reversed adjective when the named planet is the actual
-        // resisting influence (a genuine reversal), so the fallback path reads cleanly.
-        return if (wc.reversed && wc.primaryInfluence != null) {
-            "$glyph $name ${adjectiveForMarker(wc.reversalMarker)}, crossing your natal $natalName"
-        } else {
-            "$glyph $name, crossing your natal $natalName"
-        }
-    }
-
-    // Sky-only headline (unchanged when there's no natal contact).
-    return if (wc.reversed) {
-        "$glyph $name ${adjectiveForMarker(wc.reversalMarker)} pulled this card"
-    } else {
-        "$glyph $name pulled this card"
-    }
-}
 
 private const val SHARE_IMAGE_SUBDIR = "shared_images"
 private const val SHARE_AUTHORITY = "com.astrotarot.fileprovider"
 
 /**
- * Renders a small shareable card image (card name, upright/reversed, the
- * influence headline, and the app signature) and fires an ACTION_SEND
+ * Renders a shareable image (the card's art, its name, why it came, and the app
+ * signature; the wording is [cardReason]'s, as on screen) and fires an ACTION_SEND
  * image/png intent through the FileProvider declared at [SHARE_AUTHORITY].
  * If bitmap creation, writing, or the image intent fails for any reason,
  * falls back to a plain-text share (card + influence + app name) so the
  * user always gets *something* to share.
  */
 fun shareCard(context: Context, wc: WeightedCard) {
-    val headline = influenceHeadline(wc)
+    val headline = cardReason(wc).headline
     try {
-        val bitmap = renderShareBitmap(wc, headline)
+        val bitmap = renderShareBitmap(context, wc, headline)
         val file = writeBitmapToCache(context, bitmap)
         val uri = FileProvider.getUriForFile(context, SHARE_AUTHORITY, file)
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -121,14 +54,12 @@ fun shareCard(context: Context, wc: WeightedCard) {
     }
 }
 
-private fun shareCardAsText(context: Context, wc: WeightedCard, headline: String?) {
+private fun shareCardAsText(context: Context, wc: WeightedCard, headline: String) {
     val body = buildString {
         append(wc.card.name)
         if (wc.reversed) append(" (reversed)")
-        if (headline != null) {
-            append("\n")
-            append(headline)
-        }
+        append("\n")
+        append(headline)
         append("\n\n✦ Astro Tarot ✦")
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -172,16 +103,19 @@ private fun writeBitmapToCache(context: Context, bitmap: Bitmap): File {
 
 private const val BG_MIDNIGHT = "#0D1428"
 private const val ACCENT_GOLD = "#D4AF37"
-private const val TEXT_DIM_IVORY = "#8E93A8"
+private const val TEXT_IVORY = "#F2EBDD"
+private const val TEXT_DIM_IVORY = "#A9AEC2"
 private const val ACCENT_REVERSED = "#9E3040"
+private const val TEXT_REVERSED = "#E07A86"
 private const val ACCENT_TENSION_ROSE = "#C48A7A"
 
-private fun renderShareBitmap(wc: WeightedCard, headline: String?): Bitmap {
-    val width = 800
-    val height = 1000
+private fun renderShareBitmap(context: Context, wc: WeightedCard, headline: String): Bitmap {
+    val width = 1080
+    val height = 1350
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val centerX = width / 2f
+    val reversed = wc.reversed
 
     canvas.drawColor(Color.parseColor(BG_MIDNIGHT))
 
@@ -189,60 +123,70 @@ private fun renderShareBitmap(wc: WeightedCard, headline: String?): Bitmap {
     val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         color = Color.parseColor(ACCENT_GOLD)
-        strokeWidth = 3f
+        strokeWidth = 4f
     }
-    canvas.drawRoundRect(RectF(24f, 24f, width - 24f, height - 24f), 28f, 28f, framePaint)
-    framePaint.alpha = 90
-    framePaint.strokeWidth = 1.5f
-    canvas.drawRoundRect(RectF(40f, 40f, width - 40f, height - 40f), 18f, 18f, framePaint)
+    canvas.drawRoundRect(RectF(30f, 30f, width - 30f, height - 30f), 34f, 34f, framePaint)
+    framePaint.alpha = 110
+    framePaint.strokeWidth = 2f
+    canvas.drawRoundRect(RectF(48f, 48f, width - 48f, height - 48f), 22f, 22f, framePaint)
 
-    val reversed = wc.reversed
-    val nameColor = if (reversed) Color.parseColor(ACCENT_REVERSED) else Color.parseColor(ACCENT_GOLD)
+    // The card itself, turned over when it is reversed.
+    val artTop = 96f
+    val artHeight = 800f
+    val resId = cardImageRes(context, wc.card.name)
+    val art = if (resId != 0) BitmapFactory.decodeResource(context.resources, resId) else null
+    if (art != null) {
+        val artWidth = artHeight * art.width / art.height
+        val box = RectF(centerX - artWidth / 2f, artTop, centerX + artWidth / 2f, artTop + artHeight)
+        canvas.save()
+        if (reversed) canvas.rotate(180f, box.centerX(), box.centerY())
+        canvas.drawBitmap(art, null, box, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        canvas.restore()
+        framePaint.alpha = 255
+        framePaint.strokeWidth = 4f
+        framePaint.color = Color.parseColor(if (reversed) ACCENT_REVERSED else ACCENT_GOLD)
+        canvas.drawRoundRect(box, 10f, 10f, framePaint)
+    }
 
-    var y = height * 0.32f
+    // Every line starts from where the one above it ended, so a name that wraps onto a
+    // second line pushes the rest down instead of landing on it.
     val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = nameColor
-        textSize = 54f
+        color = Color.parseColor(if (reversed) TEXT_REVERSED else ACCENT_GOLD)
+        textSize = 58f
         textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
-        typeface = Typeface.SERIF
+        typeface = ResourcesCompat.getFont(context, R.font.cinzel_decorative_bold)
+        fontFeatureSettings = "'liga' 0"
     }
-    drawWrappedText(canvas, wc.card.name.uppercase(), centerX, y, width - 160f, namePaint)
+    var y = if (art != null) artTop + artHeight + 84f else height * 0.36f
+    y = drawWrappedText(canvas, wc.card.name, centerX, y, width - 160f, namePaint)
 
     if (reversed) {
-        y += 80f
-        val reversedPaint = Paint(namePaint).apply {
-            textSize = 26f
-            color = Color.parseColor(ACCENT_REVERSED)
-        }
-        canvas.drawText("REVERSED", centerX, y, reversedPaint)
-    }
-
-    y += 90f
-    val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor(ACCENT_GOLD)
-        alpha = 140
-        strokeWidth = 2f
-    }
-    canvas.drawLine(centerX - 90f, y, centerX + 90f, y, dividerPaint)
-
-    if (headline != null) {
-        y += 70f
-        val headlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (reversed) Color.parseColor(ACCENT_TENSION_ROSE) else Color.parseColor(ACCENT_GOLD)
-            textSize = 32f
+        y += 50f
+        val reversedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor(TEXT_REVERSED)
+            textSize = 40f
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
+            typeface = ResourcesCompat.getFont(context, R.font.cormorant_garamond_bold)
         }
-        y = drawWrappedText(canvas, headline, centerX, y, width - 140f, headlinePaint)
+        canvas.drawText("reversed", centerX, y, reversedPaint)
     }
+
+    y += 76f
+    val headlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor(if (reversed) ACCENT_TENSION_ROSE else TEXT_IVORY)
+        textSize = 46f
+        textAlign = Paint.Align.CENTER
+        typeface = ResourcesCompat.getFont(context, R.font.cormorant_garamond_bold)
+    }
+    drawWrappedText(canvas, headline, centerX, y, width - 180f, headlinePaint)
 
     val signaturePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor(TEXT_DIM_IVORY)
-        textSize = 26f
+        textSize = 36f
         textAlign = Paint.Align.CENTER
+        typeface = ResourcesCompat.getFont(context, R.font.cormorant_garamond_medium)
     }
-    canvas.drawText("✦ Astro Tarot ✦", centerX, height - 60f, signaturePaint)
+    canvas.drawText("✦ Astro Tarot ✦", centerX, height - 80f, signaturePaint)
 
     return bitmap
 }

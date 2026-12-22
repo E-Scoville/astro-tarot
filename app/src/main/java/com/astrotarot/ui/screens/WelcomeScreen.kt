@@ -1,13 +1,9 @@
 package com.astrotarot.ui.screens
 
-import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.pm.PackageManager
 import android.location.Address
 import android.location.Geocoder
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -19,15 +15,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,13 +31,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,10 +60,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,14 +76,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.astrotarot.R
 import com.astrotarot.data.BirthData
 import com.astrotarot.data.ReadingRecord
@@ -85,9 +98,14 @@ import com.astrotarot.data.ReminderTime
 import com.astrotarot.engine.domain.model.Spread
 import com.astrotarot.engine.domain.model.Spreads
 import com.astrotarot.ui.BirthDataDialog
+import com.astrotarot.ui.ChosenPlace
+import com.astrotarot.ui.DrawChoices
 import com.astrotarot.ui.ReadingUiState
+import com.astrotarot.ui.ZonePickerDialog
 import com.astrotarot.ui.artNouveauBackground
+import com.astrotarot.ui.friendlyLabel
 import com.astrotarot.ui.historyRowText
+import com.astrotarot.ui.offsetLabel
 import com.astrotarot.ui.theme.DimIvory
 import com.astrotarot.ui.theme.Gold
 import com.astrotarot.ui.theme.GoldFrameBrush
@@ -95,22 +113,16 @@ import com.astrotarot.ui.theme.GoldTextBrush
 import com.astrotarot.ui.theme.IndigoCard
 import com.astrotarot.ui.theme.IndigoSurface
 import com.astrotarot.ui.theme.Ivory
-import com.astrotarot.ui.theme.ReversedRed
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.astrotarot.ui.theme.ReversedText
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
-
-private val LOCATION_PERMISSIONS = arrayOf(
-    Manifest.permission.ACCESS_FINE_LOCATION,
-    Manifest.permission.ACCESS_COARSE_LOCATION,
-)
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm")
 
@@ -136,75 +148,35 @@ private fun Address.displayName(): String = listOfNotNull(
     countryName,
 ).joinToString(", ")
 
-// Curated list of major timezone IDs with friendly labels
-private val COMMON_ZONES = listOf(
-    "Pacific/Honolulu"    to "Honolulu",
-    "America/Anchorage"   to "Anchorage",
-    "America/Los_Angeles" to "Los Angeles / Seattle",
-    "America/Denver"      to "Denver / Salt Lake City",
-    "America/Phoenix"     to "Phoenix (no DST)",
-    "America/Chicago"     to "Chicago / Dallas",
-    "America/New_York"    to "New York / Miami",
-    "America/Halifax"     to "Halifax / Atlantic",
-    "America/Sao_Paulo"   to "São Paulo / Buenos Aires",
-    "Atlantic/Azores"     to "Azores",
-    "UTC"                 to "UTC",
-    "Europe/London"       to "London / Dublin",
-    "Europe/Paris"        to "Paris / Berlin / Rome",
-    "Europe/Athens"       to "Athens / Helsinki / Cairo",
-    "Europe/Moscow"       to "Moscow",
-    "Asia/Dubai"          to "Dubai / Muscat",
-    "Asia/Karachi"        to "Karachi / Islamabad",
-    "Asia/Kolkata"        to "India",
-    "Asia/Dhaka"          to "Dhaka",
-    "Asia/Bangkok"        to "Bangkok / Jakarta",
-    "Asia/Shanghai"       to "Beijing / Singapore / Perth",
-    "Asia/Tokyo"          to "Tokyo / Seoul",
-    "Australia/Adelaide"  to "Adelaide",
-    "Australia/Sydney"    to "Sydney / Melbourne",
-    "Pacific/Auckland"    to "Auckland",
-)
-
-private fun ZoneId.friendlyLabel(): String =
-    COMMON_ZONES.find { ZoneId.of(it.first) == this }?.second ?: id
-
-private fun ZoneId.utcOffsetLabel(): String {
-    val offset = ZonedDateTime.now(this).offset
-    return if (offset == ZoneOffset.UTC) "UTC" else "UTC$offset"
-}
-
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun WelcomeScreen(
     state: ReadingUiState,
-    onReadingRequested: (timestamp: Long, spread: Spread) -> Unit,
-    onManualCoordinates: (lat: Double, lon: Double, timestamp: Long, spread: Spread) -> Unit,
+    // The spread, place and time for the next draw. Owned by ReadingViewModel, so they
+    // outlive this screen; every control here reads and writes them through these two.
+    choices: DrawChoices,
+    onChoicesChange: (DrawChoices) -> Unit,
+    /** Draws with [choices]. The caller asks for location access if the draw needs it. */
+    onDraw: () -> Unit,
     onShowInfo: () -> Unit,
     modifier: Modifier = Modifier,
     history: List<ReadingRecord> = emptyList(),
     onRestoreReading: (ReadingRecord) -> Unit = {},
     onDeleteReading: (ReadingRecord) -> Unit = {},
-    // "Full Sky" one-time unlock (see docs/monetization.md). fullSkyUnlocked
-    // mirrors EntitlementStore; the two callbacks route a tap on a locked
-    // spread / the unlock affordance to BillingManager.purchaseFullSky(), and
-    // "Restore purchases" to BillingManager.restorePurchases() — both stay
-    // reachable near the paywall per the ethical guardrails in that doc.
+    // "Full Sky" one-time unlock (see docs/monetization.md). Anything locked here opens
+    // the Full Sky page, which says what it holds and what it costs before any payment.
     fullSkyUnlocked: Boolean = false,
     onUnlockRequested: () -> Unit = {},
-    onRestorePurchasesRequested: () -> Unit = {},
-    // "Your Sky" (premium natal weighting, see NatalStore). natalEnabled mirrors the
+    // The birth chart (premium natal weighting, see NatalStore). natalEnabled mirrors the
     // "read against my birth chart" toggle; birthData is the saved chart (or null).
-    // The section is gated behind fullSkyUnlocked exactly like the premium spreads:
-    // while locked, its only tap routes to onUnlockRequested.
     natalEnabled: Boolean = false,
     onNatalEnabledChange: (Boolean) -> Unit = {},
     birthData: BirthData? = null,
     onSaveBirthData: (BirthData) -> Unit = {},
     onClearBirthData: () -> Unit = {},
-    // "The Daily Sky" (free retention feature). onTodaysSky casts the once-a-day
-    // single-card draw (natal-weighted if eligible). The reminder settings mirror
-    // DailySkyStore: dailySkyEnabled is the opt-in toggle (off by default), and
-    // dailySkyTime is the local time-of-day it fires. dailySkyPermissionDenied is
-    // true only when the reader enabled it but denied the notification permission.
+    // Today's Card casts a single card for this moment (natal-weighted if eligible). The
+    // reminder settings mirror DailySkyStore; dailySkyPermissionDenied is true only when
+    // the reader enabled the reminder but denied the notification permission.
     onTodaysSky: () -> Unit = {},
     dailySkyEnabled: Boolean = false,
     dailySkyTime: ReminderTime = ReminderTime(8, 0),
@@ -220,81 +192,27 @@ fun WelcomeScreen(
     val visibleHistory = if (fullSkyUnlocked) history else history.take(FREE_HISTORY_WINDOW)
     val hiddenHistoryCount = (history.size - visibleHistory.size).coerceAtLeast(0)
 
-    var showLocation  by remember { mutableStateOf(false) }
-    var locationDenied by remember { mutableStateOf(false) }
-    var showTime      by remember { mutableStateOf(false) }
-    var showZonePicker by remember { mutableStateOf(false) }
-    var showSpreadPicker by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(false) }
-    var showBirthDialog by remember { mutableStateOf(false) }
-    var selectedSpread by remember { mutableStateOf(Spreads.ANGLES) }
+    var showLocation     by rememberSaveable { mutableStateOf(false) }
+    var showTime         by rememberSaveable { mutableStateOf(false) }
+    var showZonePicker   by rememberSaveable { mutableStateOf(false) }
+    var showSpreadPicker by rememberSaveable { mutableStateOf(false) }
+    var showHistory      by rememberSaveable { mutableStateOf(false) }
+    var showBirthDialog  by rememberSaveable { mutableStateOf(false) }
 
     // Location search state
-    var searchQuery     by remember { mutableStateOf("") }
-    var searchResults   by remember { mutableStateOf<List<Address>>(emptyList()) }
-    var selectedAddress by remember { mutableStateOf<Address?>(null) }
-    var isSearching     by remember { mutableStateOf(false) }
-    var searchError     by remember { mutableStateOf("") }
+    var searchQuery   by rememberSaveable { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<Address>>(emptyList()) }
+    var isSearching   by remember { mutableStateOf(false) }
+    var searchError   by rememberSaveable { mutableStateOf("") }
 
-    // Custom time state — null means "now"
-    var customTime    by remember { mutableStateOf<LocalDateTime?>(null) }
-    var useCustomTime by remember { mutableStateOf(false) }
-    var selectedZone  by remember { mutableStateOf(ZoneId.systemDefault()) }
-
-    fun resolvedTimestamp(): Long =
-        if (useCustomTime && customTime != null)
-            customTime!!.atZone(selectedZone).toInstant().toEpochMilli()
-        else
-            System.currentTimeMillis()
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) onReadingRequested(resolvedTimestamp(), selectedSpread)
-        else {
-            showLocation = true
-            locationDenied = true
+    // An error has to be seen to be any use: bring it into view beside the Draw button,
+    // and open the city search when choosing a city is the way past it.
+    val errorInView = remember { BringIntoViewRequester() }
+    LaunchedEffect(state) {
+        if (state is ReadingUiState.Error) {
+            if (state.needsPlace) showLocation = true
+            errorInView.bringIntoView()
         }
-    }
-
-    // Today's Sky uses the same GPS/last-known location flow as a normal draw, but
-    // always casts the single-card spread regardless of the selected spread.
-    val todaysSkyPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted) onTodaysSky()
-        else {
-            showLocation = true
-            locationDenied = true
-        }
-    }
-
-    fun onTodaysSkyTapped() {
-        val hasPermission = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasPermission) onTodaysSky()
-        else todaysSkyPermissionLauncher.launch(LOCATION_PERMISSIONS)
-    }
-
-    fun onGpsButtonTapped() {
-        // Defensive gate: the spread picker already routes taps on a locked
-        // spread to the unlock flow instead of selecting it, so this should
-        // be unreachable in practice — but a reading is never cast for a
-        // premium spread while locked, full stop.
-        if (selectedSpread.premium && !fullSkyUnlocked) {
-            onUnlockRequested()
-            return
-        }
-        val hasPermission = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (hasPermission) onReadingRequested(resolvedTimestamp(), selectedSpread)
-        else permissionLauncher.launch(LOCATION_PERMISSIONS)
     }
 
     fun onSearch() {
@@ -303,28 +221,26 @@ fun WelcomeScreen(
             isSearching = true
             searchError = ""
             searchResults = emptyList()
-            selectedAddress = null
             try {
                 val geocoder = Geocoder(context)
                 val results = withContext(Dispatchers.IO) {
                     @Suppress("DEPRECATION")
                     geocoder.getFromLocationName(searchQuery.trim(), 5) ?: emptyList()
                 }
-                if (results.isEmpty()) searchError = "No places found — try a different name"
+                if (results.isEmpty()) searchError = "No places found. Try a different name."
                 else searchResults = results
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                searchError = "Search unavailable. Check your connection."
+                searchError = "The search isn't available right now. Check your connection."
             }
             isSearching = false
         }
     }
 
     fun showDateTimePicker() {
-        val base = customTime ?: LocalDateTime.now(selectedZone)
-        val cal = Calendar.getInstance().apply {
-            set(base.year, base.monthValue - 1, base.dayOfMonth, base.hour, base.minute)
-        }
-        val dialog = DatePickerDialog(
+        val base = choices.moment ?: LocalDateTime.now(choices.zone)
+        DatePickerDialog(
             context,
             R.style.AstroPickerDialog,
             { _, year, month, day ->
@@ -332,25 +248,26 @@ fun WelcomeScreen(
                     context,
                     R.style.AstroPickerDialog,
                     { _, hour, minute ->
-                        customTime = LocalDateTime.of(year, month + 1, day, hour, minute)
-                        useCustomTime = true
+                        onChoicesChange(
+                            choices.copy(moment = LocalDateTime.of(year, month + 1, day, hour, minute))
+                        )
                     },
-                    cal.get(Calendar.HOUR_OF_DAY),
-                    cal.get(Calendar.MINUTE),
+                    base.hour,
+                    base.minute,
                     true,
                 ).show()
             },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH),
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth,
         )
-        // The full historical/future date range is available to everyone — see
-        // the "Date range: not gated" note in docs/monetization.md for why this
-        // was deliberately kept free rather than reintroduced as a paywall lever.
-        dialog.show()
+            // The full historical/future date range is available to everyone — see
+            // the "Date range: not gated" note in docs/monetization.md for why this
+            // was deliberately kept free rather than reintroduced as a paywall lever.
+            .show()
     }
 
-    // Reuses the styled 24-hour TimePickerDialog for the Daily Sky reminder time.
+    // Reuses the styled 24-hour TimePickerDialog for the daily reminder time.
     fun showDailySkyTimePicker() {
         TimePickerDialog(
             context,
@@ -364,8 +281,10 @@ fun WelcomeScreen(
 
     if (showZonePicker) {
         ZonePickerDialog(
-            currentZone = selectedZone,
-            onSelect    = { selectedZone = it },
+            title       = "Timezone",
+            currentZone = choices.zone,
+            at          = choices.moment,
+            onSelect    = { onChoicesChange(choices.copy(zoneId = it.id)) },
             onDismiss   = { showZonePicker = false },
         )
     }
@@ -393,9 +312,9 @@ fun WelcomeScreen(
 
     if (showSpreadPicker) {
         SpreadPickerDialog(
-            currentSpread     = selectedSpread,
+            currentSpread     = choices.spread,
             fullSkyUnlocked   = fullSkyUnlocked,
-            onSelect          = { selectedSpread = it },
+            onSelect          = { onChoicesChange(choices.copy(spreadId = it.id)) },
             onUnlockRequested = { showSpreadPicker = false; onUnlockRequested() },
             onDismiss         = { showSpreadPicker = false },
         )
@@ -412,29 +331,31 @@ fun WelcomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
             modifier = Modifier
+                .systemBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(32.dp),
+                .padding(horizontal = 32.dp, vertical = 24.dp),
         ) {
             CelestialRosette()
 
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(28.dp))
 
             Text(
                 text = "ASTRO TAROT",
                 style = MaterialTheme.typography.displaySmall.copy(brush = GoldTextBrush),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 6.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() },
             )
 
             Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "The positions of the planets\nat this exact moment determine\nwhich cards appear.",
+                text = "The planets overhead right now\nmake some cards likelier than others.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = DimIvory,
                 textAlign = TextAlign.Center,
-                lineHeight = 24.sp,
             )
 
             Spacer(Modifier.height(6.dp))
@@ -443,15 +364,15 @@ fun WelcomeScreen(
                 text = "The sky sets the odds.",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = Gold.copy(alpha = 0.85f),
+                color = Gold,
                 textAlign = TextAlign.Center,
             )
 
-            Row {
+            FlowRow(horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = onShowInfo) {
                     Text(
                         text = "How does this work?",
-                        color = Gold.copy(alpha = 0.7f),
+                        color = Gold,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -459,123 +380,100 @@ fun WelcomeScreen(
                     TextButton(onClick = { showHistory = true }) {
                         Text(
                             text = "Saved readings",
-                            color = Gold.copy(alpha = 0.7f),
+                            color = Gold,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.height(20.dp))
 
-            // ── Spread selector row ───────────────────────────────
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { showSpreadPicker = true }
-                    .padding(vertical = 8.dp, horizontal = 2.dp),
-            ) {
-                Text("Spread", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = selectedSpread.name,
-                        color = Gold.copy(alpha = 0.8f),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text("  ›", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-
-            // ── Full Sky unlock affordance ─────────────────────────────
-            // A single honest "unlock" tap plus an always-reachable restore
-            // path — no scarcity, no badges beyond a plain lock glyph (see
-            // Ethical guardrails in docs/monetization.md).
-            if (!fullSkyUnlocked) {
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    TextButton(onClick = onUnlockRequested) {
-                        Text(
-                            "🔒  Unlock the Full Sky",
-                            color = Gold.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Text("·", color = DimIvory.copy(alpha = 0.4f))
-                    TextButton(onClick = onRestorePurchasesRequested) {
-                        Text(
-                            "Restore purchases",
-                            color = DimIvory,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
+            SettingRow(
+                label = "Spread",
+                value = choices.spread.name,
+                onClick = { showSpreadPicker = true },
+            )
 
             Spacer(Modifier.height(8.dp))
 
+            // ── Error message ─────────────────────────────────────────
+            if (state is ReadingUiState.Error) {
+                Text(
+                    text = state.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(errorInView)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
+                            RoundedCornerShape(6.dp),
+                        )
+                        .padding(12.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
             OutlinedButton(
-                onClick = ::onGpsButtonTapped,
+                onClick = onDraw,
                 shape  = RoundedCornerShape(4.dp),
                 border = BorderStroke(1.5.dp, GoldFrameBrush),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = IndigoSurface.copy(alpha = 0.4f),
                     contentColor   = Gold,
                 ),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
             ) {
-                Text("✦  DRAW A READING  ✦", fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // ── Today's Sky: the free daily draw ──────────────────────
-            // A one-tap single card drawn from the sky as it stands now (natal-
-            // weighted for Full Sky readers). The same draw the daily reminder opens,
-            // reachable here without waiting for a notification.
-            TextButton(onClick = ::onTodaysSkyTapped) {
                 Text(
-                    "✦  Today's Sky  ✦",
-                    color = Gold.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.bodySmall,
+                    "✦  DRAW A READING  ✦",
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
+                    letterSpacing = 2.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            // What the button is about to use, so a chosen city or date is never a surprise.
+            Text(
+                text = "For ${choices.place?.name ?: "where you are"}, " +
+                    (choices.moment?.let { "${it.format(DATE_TIME_FMT)} ${choices.zone.offsetLabel(it)}" }
+                        ?: "right now"),
+                color = DimIvory,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            // ── Today's Card: the free daily draw ─────────────────────
+            // A one-tap single card drawn from the sky as it stands now (natal-
+            // weighted for Full Sky readers). The same draw the daily reminder opens,
+            // reachable here without waiting for a notification.
+            TextButton(onClick = onTodaysSky) {
+                Text(
+                    "✦  Draw today's card  ✦",
+                    color = Gold,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
 
             // ── Location search toggle ────────────────────────────────
             TextButton(onClick = { showLocation = !showLocation }) {
                 Text(
-                    text = if (showLocation) "⌃ Hide location search"
-                           else "⌄ Choose a different location",
+                    text = if (showLocation) "⌃ Hide place search"
+                           else "⌄ Choose a different place",
                     color = DimIvory,
                     style = MaterialTheme.typography.bodySmall,
-                    fontStyle = FontStyle.Italic,
                 )
             }
 
             AnimatedVisibility(visible = showLocation, enter = expandVertically(), exit = shrinkVertically()) {
                 Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    if (locationDenied) {
-                        Text(
-                            text = "Location access was denied — search for a place or enter a location manually below.",
-                            color = DimIvory,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontStyle = FontStyle.Italic,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        )
-                    }
                     val fieldColors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor   = Gold,
                         unfocusedBorderColor = DimIvory,
@@ -595,7 +493,6 @@ fun WelcomeScreen(
                             onValueChange = {
                                 searchQuery = it
                                 searchError = ""
-                                if (selectedAddress != null) selectedAddress = null
                             },
                             label = { Text("City or place name") },
                             singleLine = true,
@@ -629,14 +526,17 @@ fun WelcomeScreen(
                             text = searchError,
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
 
                     if (searchResults.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         searchResults.forEach { address ->
-                            val isSelected = address == selectedAddress
+                            val place = ChosenPlace(address.displayName(), address.latitude, address.longitude)
+                            val isSelected = place == choices.place
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
@@ -645,46 +545,33 @@ fun WelcomeScreen(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (isSelected) IndigoCard else IndigoCard.copy(alpha = 0.5f))
                                     .border(1.dp, if (isSelected) Gold else DimIvory.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-                                    .clickable { selectedAddress = address }
+                                    .selectable(
+                                        selected = isSelected,
+                                        role = Role.RadioButton,
+                                        onClick = { onChoicesChange(choices.copy(place = place)) },
+                                    )
+                                    .heightIn(min = 48.dp)
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 Text(if (isSelected) "✦  " else "    ", color = Gold, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    text = address.displayName(),
-                                    color = if (isSelected) Gold else DimIvory,
+                                    text = place.name,
+                                    color = if (isSelected) Gold else Ivory,
                                     style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
 
-                    if (selectedAddress != null) {
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = {
-                                if (selectedSpread.premium && !fullSkyUnlocked) {
-                                    onUnlockRequested()
-                                    return@OutlinedButton
-                                }
-                                val a = selectedAddress ?: return@OutlinedButton
-                                onManualCoordinates(a.latitude, a.longitude, resolvedTimestamp(), selectedSpread)
-                            },
-                            shape  = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, GoldFrameBrush),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = IndigoSurface.copy(alpha = 0.4f),
-                                contentColor   = Gold,
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                    if (choices.place != null) {
+                        TextButton(
+                            onClick = { onChoicesChange(choices.copy(place = null)) },
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) {
                             Text(
-                                "✦  DRAW FOR ${selectedAddress!!.displayName().uppercase()}  ✦",
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                "✕  Use where I am instead",
+                                color = DimIvory,
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
@@ -699,7 +586,6 @@ fun WelcomeScreen(
                     text = if (showTime) "⌃ Hide time selection" else "⌄ Choose a different time",
                     color = DimIvory,
                     style = MaterialTheme.typography.bodySmall,
-                    fontStyle = FontStyle.Italic,
                 )
             }
 
@@ -708,313 +594,260 @@ fun WelcomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 ) {
-                    // ── Use current time toggle ───────────────────────
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Use current time", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                        Switch(
-                            checked = !useCustomTime,
-                            onCheckedChange = { nowSelected ->
-                                useCustomTime = !nowSelected
-                                if (!nowSelected && customTime == null) showDateTimePicker()
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor   = MaterialTheme.colorScheme.primary,
-                                checkedTrackColor   = MaterialTheme.colorScheme.primaryContainer,
-                                uncheckedThumbColor = DimIvory,
-                                uncheckedTrackColor = DimIvory.copy(alpha = 0.3f),
-                            ),
-                        )
-                    }
+                    SwitchRow(
+                        label = "Use current time",
+                        checked = choices.moment == null,
+                        // Turning this off asks for a date; it stays on if none is picked.
+                        onCheckedChange = { now ->
+                            if (now) onChoicesChange(choices.copy(moment = null)) else showDateTimePicker()
+                        },
+                    )
 
                     Spacer(Modifier.height(8.dp))
 
-                    // ── Date / time picker button ─────────────────────
-                    val zoneOffset = selectedZone.utcOffsetLabel()
                     OutlinedButton(
                         onClick = ::showDateTimePicker,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(4.dp),
                         border = BorderStroke(
-                            1.dp, if (useCustomTime) Gold else DimIvory.copy(alpha = 0.4f),
+                            1.dp, if (choices.moment != null) Gold else DimIvory.copy(alpha = 0.4f),
                         ),
                     ) {
                         Text(
-                            text = if (useCustomTime && customTime != null)
-                                "${customTime!!.format(DATE_TIME_FMT)}  $zoneOffset"
-                            else
-                                "Select date & time",
-                            color = if (useCustomTime) Gold else DimIvory,
+                            text = choices.moment?.format(DATE_TIME_FMT) ?: "Select date & time",
+                            color = if (choices.moment != null) Gold else DimIvory,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
 
                     Spacer(Modifier.height(4.dp))
 
-                    // ── Timezone selector row ─────────────────────────
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { showZonePicker = true }
-                            .padding(vertical = 8.dp, horizontal = 2.dp),
-                    ) {
-                        Text("Timezone", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "${selectedZone.friendlyLabel()}  ($zoneOffset)",
-                                color = Gold.copy(alpha = 0.8f),
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text("  ›", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-
-                    if (useCustomTime && customTime != null) {
-                        Spacer(Modifier.height(2.dp))
-                        TextButton(onClick = { useCustomTime = false; customTime = null }) {
-                            Text("✕  Clear — use current time", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+                    SettingRow(
+                        label = "Timezone",
+                        value = "${choices.zone.friendlyLabel()} (${choices.zone.offsetLabel(choices.moment)})",
+                        onClick = { showZonePicker = true },
+                    )
                 }
             }
 
-            // ── Your Sky: premium natal weighting ─────────────────────
+            // ── Birth chart: premium natal weighting ──────────────────
             OrnamentalDivider()
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    "✦  Your Sky  ✦",
-                    color = Gold.copy(alpha = 0.9f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
-                )
+                SectionTitle("Your birth chart")
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    "Weight each draw against your own birth chart.",
-                    color = DimIvory,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
 
                 if (!fullSkyUnlocked) {
                     // Premium gate — an honest preview of what natal weighting actually
                     // does, so the locked upsell shows its value instead of a bare lock.
-                    // The only tap here still routes to the unlock flow, consistent with
-                    // how locked spreads and hidden history behave.
                     Text(
-                        "Unlock to weigh each reading against your own birth chart — so a card " +
-                            "can arrive because Saturn is crossing your natal Sun right now, not " +
-                            "just because it's in today's sky. Each card then shows the contact " +
-                            "that drew it.",
+                        "With the Full Sky, your own birth chart weighs on every draw. A card can " +
+                            "come forward because Saturn is crossing your natal Sun, and it tells you so.",
                         color = DimIvory,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
-                    Spacer(Modifier.height(6.dp))
                     TextButton(onClick = onUnlockRequested) {
                         Text(
-                            "🔒  Unlock the Full Sky to read against your chart",
-                            color = Gold.copy(alpha = 0.85f),
+                            "See what the Full Sky holds",
+                            color = Gold,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                } else if (birthData == null) {
+                    Text(
+                        "Add your birth details, and your own chart will weigh on every draw.",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showBirthDialog = true },
+                        shape  = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, GoldFrameBrush),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = IndigoSurface.copy(alpha = 0.4f),
+                            contentColor   = Gold,
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            "Read against my birth chart",
-                            color = DimIvory,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Switch(
-                            checked = natalEnabled,
-                            onCheckedChange = onNatalEnabledChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor   = MaterialTheme.colorScheme.primary,
-                                checkedTrackColor   = MaterialTheme.colorScheme.primaryContainer,
-                                uncheckedThumbColor = DimIvory,
-                                uncheckedTrackColor = DimIvory.copy(alpha = 0.3f),
-                            ),
-                        )
+                        Text("Add your birth details", fontWeight = FontWeight.Bold)
                     }
-
-                    if (birthData != null) {
-                        val zone = runCatching { ZoneId.of(birthData.zoneId) }.getOrNull()
-                            ?: ZoneId.systemDefault()
-                        val castLine = Instant.ofEpochMilli(birthData.birthUtcMillis)
-                            .atZone(zone).format(DATE_TIME_FMT)
-                        Spacer(Modifier.height(4.dp))
+                } else {
+                    SwitchRow(
+                        label = "Read against my birth chart",
+                        checked = natalEnabled,
+                        onCheckedChange = onNatalEnabledChange,
+                    )
+                    val zone = runCatching { ZoneId.of(birthData.zoneId) }.getOrNull()
+                        ?: ZoneId.systemDefault()
+                    val born = Instant.ofEpochMilli(birthData.birthUtcMillis).atZone(zone).toLocalDateTime()
+                    Text(
+                        text = birthData.label,
+                        color = Ivory,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = if (birthData.timeUnknown) "${born.format(BIRTH_DATE_FMT)}, time unknown"
+                               else "${born.format(DATE_TIME_FMT)}  ${zone.offsetLabel(born)}",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = if (natalEnabled) "Your chart weighs on every draw."
+                               else "Your chart is saved but switched off. Draws use the sky alone.",
+                        color = if (natalEnabled) Gold else Ivory,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = { showBirthDialog = true }) {
                         Text(
-                            text = birthData.label,
-                            color = Ivory,
+                            "Edit birth details",
+                            color = Gold,
                             style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = "$castLine  ${zone.utcOffsetLabel()}",
-                            color = DimIvory,
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (natalEnabled) {
-                            Text(
-                                text = "Applied to every draw.",
-                                color = Gold.copy(alpha = 0.7f),
-                                style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        TextButton(onClick = { showBirthDialog = true }) {
-                            Text(
-                                "Edit birth data",
-                                color = Gold.copy(alpha = 0.8f),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    } else {
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedButton(
-                            onClick = { showBirthDialog = true },
-                            shape  = RoundedCornerShape(4.dp),
-                            border = BorderStroke(1.dp, GoldFrameBrush),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = IndigoSurface.copy(alpha = 0.4f),
-                                contentColor   = Gold,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("✦  Set your birth data  ✦", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        }
-                        if (natalEnabled) {
-                            Text(
-                                text = "Set your birth data to apply it.",
-                                color = DimIvory,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontStyle = FontStyle.Italic,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
                     }
                 }
             }
 
-            // ── The Daily Sky: opt-in daily reminder ──────────────────
+            // ── Daily reminder ────────────────────────────────────────
             OrnamentalDivider()
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    "✦  The Daily Sky  ✦",
-                    color = Gold.copy(alpha = 0.9f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
-                )
+                SectionTitle("Daily reminder")
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "A calm once-a-day note on the sky, inviting you back to draw Today's Sky.",
+                    "One quiet note a day about the sky, with an invitation to draw today's card.",
                     color = DimIvory,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        "Daily Sky reminder",
-                        color = DimIvory,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Switch(
-                        checked = dailySkyEnabled,
-                        onCheckedChange = onDailySkyEnabledChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor   = MaterialTheme.colorScheme.primary,
-                            checkedTrackColor   = MaterialTheme.colorScheme.primaryContainer,
-                            uncheckedThumbColor = DimIvory,
-                            uncheckedTrackColor = DimIvory.copy(alpha = 0.3f),
-                        ),
-                    )
-                }
+                Spacer(Modifier.height(4.dp))
+                SwitchRow(
+                    label = "Remind me each day",
+                    checked = dailySkyEnabled,
+                    onCheckedChange = onDailySkyEnabledChange,
+                )
 
                 // The time-of-day row: only meaningful while the reminder is on.
                 if (dailySkyEnabled) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { showDailySkyTimePicker() }
-                            .padding(vertical = 8.dp, horizontal = 2.dp),
-                    ) {
-                        Text("Remind me at", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = String.format("%02d:%02d", dailySkyTime.hour, dailySkyTime.minute),
-                                color = Gold.copy(alpha = 0.8f),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Text("  ›", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+                    SettingRow(
+                        label = "Around",
+                        value = String.format(Locale.ROOT, "%02d:%02d", dailySkyTime.hour, dailySkyTime.minute),
+                        onClick = ::showDailySkyTimePicker,
+                    )
                 }
 
                 // Shown only when the reader turned it on but declined the permission.
                 if (dailySkyPermissionDenied) {
-                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Notifications are off, so the reminder stays off. You can allow " +
-                            "notifications for AstroTarot in Settings, then turn this on again.",
-                        color = DimIvory,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontStyle = FontStyle.Italic,
+                        text = "Notifications are off for Astro Tarot, so the reminder stays off. " +
+                            "Allow them in your phone's settings, then turn this on again.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
             }
 
-            // ── Error message ─────────────────────────────────────────
-            if (state is ReadingUiState.Error) {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "⚠  ${state.message}",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
+            // ── Full Sky ──────────────────────────────────────────────
+            // A single honest entry: no scarcity, no badges (see Ethical guardrails in
+            // docs/monetization.md). Buying and restoring both live on the page it opens.
+            if (!fullSkyUnlocked) {
+                OrnamentalDivider()
+                TextButton(onClick = onUnlockRequested) {
+                    Text(
+                        "The Full Sky, or restore a purchase",
+                        color = Gold,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
+    }
+}
+
+private val BIRTH_DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+// ── Building blocks ───────────────────────────────────────────────────────────
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        color = Gold,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.semantics { heading() },
+    )
+}
+
+/** A label on the left, its current value on the right, and a tap that changes it. */
+@Composable
+private fun SettingRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 8.dp, horizontal = 2.dp),
+    ) {
+        Text(label, color = DimIvory, style = MaterialTheme.typography.bodySmall)
+        Text(
+            text = "$value  ›",
+            color = Gold,
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** A switch whose whole row can be tapped and is read out as one control. */
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = 48.dp),
+    ) {
+        Text(
+            label,
+            color = Ivory,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor   = MaterialTheme.colorScheme.primary,
+                checkedTrackColor   = MaterialTheme.colorScheme.primaryContainer,
+                uncheckedThumbColor = DimIvory,
+                uncheckedTrackColor = DimIvory.copy(alpha = 0.3f),
+            ),
+        )
     }
 }
 
@@ -1046,7 +879,7 @@ private fun HistoryPickerDialog(
         modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
         title = {
             Text(
-                "Saved Readings",
+                "Saved readings",
                 style = MaterialTheme.typography.titleMedium,
                 color = Gold,
             )
@@ -1087,7 +920,7 @@ private fun HistoryPickerDialog(
                             rowText.drawnLine?.let { drawn ->
                                 Text(
                                     text  = drawn,
-                                    color = DimIvory.copy(alpha = 0.7f),
+                                    color = DimIvory,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
                             }
@@ -1096,9 +929,15 @@ private fun HistoryPickerDialog(
                         // opens the reading, so it asks first.
                         TextButton(
                             onClick = { pendingDelete = record },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            // Every row has one, so say which reading this one deletes.
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = "Delete the reading of ${rowText.castLine}"
+                                role = Role.Button
+                                onClick { pendingDelete = record; true }
+                            },
                         ) {
-                            Text("✕", color = DimIvory.copy(alpha = 0.5f), fontSize = 14.sp)
+                            Text("Delete", color = DimIvory, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     if (record !== history.last()) {
@@ -1111,15 +950,15 @@ private fun HistoryPickerDialog(
             if (hiddenCount > 0) {
                 HorizontalDivider(color = DimIvory.copy(alpha = 0.12f))
                 Text(
-                    text = "$hiddenCount earlier reading${if (hiddenCount == 1) "" else "s"} hidden.",
+                    text = "$hiddenCount earlier reading${if (hiddenCount == 1) "" else "s"} not shown.",
                     color = DimIvory,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp),
                 )
                 TextButton(onClick = onUnlockRequested, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
                     Text(
-                        "🔒  Unlock the Full Sky to see your full history",
-                        color = Gold.copy(alpha = 0.85f),
+                        "The Full Sky shows them all",
+                        color = Gold,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1129,7 +968,7 @@ private fun HistoryPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                Text("Close", color = DimIvory, style = MaterialTheme.typography.bodySmall)
             }
         },
     )
@@ -1153,7 +992,7 @@ private fun ConfirmDeleteDialog(
         shape            = RoundedCornerShape(8.dp),
         modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
         title = {
-            Text("Release this reading?", style = MaterialTheme.typography.titleMedium, color = Gold)
+            Text("Delete this reading?", style = MaterialTheme.typography.titleMedium, color = Gold)
         },
         text = {
             Column {
@@ -1166,86 +1005,20 @@ private fun ConfirmDeleteDialog(
                 Text(rowText.castLine, color = DimIvory, style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "It cannot be recovered.",
-                    color = DimIvory.copy(alpha = 0.8f),
+                    "It cannot be brought back.",
+                    color = Ivory,
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Release", color = ReversedRed, style = MaterialTheme.typography.bodySmall)
+                Text("Delete", color = ReversedText, style = MaterialTheme.typography.bodySmall)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Keep", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-    )
-}
-
-// ── Timezone picker dialog ────────────────────────────────────────────────────
-
-@Composable
-private fun ZonePickerDialog(
-    currentZone: ZoneId,
-    onSelect: (ZoneId) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor   = IndigoSurface,
-        shape            = RoundedCornerShape(8.dp),
-        modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
-        title = {
-            Text(
-                "Select Timezone",
-                style = MaterialTheme.typography.titleMedium,
-                color = Gold,
-            )
-        },
-        text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                items(COMMON_ZONES) { (zoneIdStr, label) ->
-                    val zoneId     = ZoneId.of(zoneIdStr)
-                    val isSelected = zoneId == currentZone
-                    val offset     = zoneId.utcOffsetLabel()
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(zoneId); onDismiss() }
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                    ) {
-                        Text(
-                            text  = if (isSelected) "✦  " else "     ",
-                            color = Gold,
-                            fontSize = 10.sp,
-                        )
-                        Column {
-                            Text(
-                                text  = label,
-                                color = if (isSelected) Gold else Ivory,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            )
-                            Text(
-                                text  = offset,
-                                color = DimIvory,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                    if (zoneIdStr != COMMON_ZONES.last().first) {
-                        HorizontalDivider(color = DimIvory.copy(alpha = 0.08f))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
             }
         },
     )
@@ -1268,7 +1041,7 @@ private fun SpreadPickerDialog(
         modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
         title = {
             Text(
-                "Select Spread",
+                "Choose a spread",
                 style = MaterialTheme.typography.titleMedium,
                 color = Gold,
             )
@@ -1309,15 +1082,14 @@ private fun SpreadPickerDialog(
                                 )
                                 if (isLocked) {
                                     Text(
-                                        text  = "  🔒",
+                                        text  = "  ✧ Full Sky",
                                         color = DimIvory,
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 }
                             }
                             Text(
-                                text  = if (isLocked) "Unlock the Full Sky to use this spread."
-                                        else spread.tagline,
+                                text  = spread.tagline,
                                 color = DimIvory,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -1326,6 +1098,7 @@ private fun SpreadPickerDialog(
                             text  = "${spread.positions.size} card${if (spread.positions.size == 1) "" else "s"}",
                             color = DimIvory,
                             style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = 10.dp),
                         )
                     }
                     if (spread.id != Spreads.ALL.last().id) {
@@ -1336,7 +1109,7 @@ private fun SpreadPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
+                Text("Close", color = DimIvory, style = MaterialTheme.typography.bodySmall)
             }
         },
     )
@@ -1359,7 +1132,7 @@ private fun OrnamentalDivider() {
             text     = "◆",
             color    = Gold.copy(alpha = 0.5f),
             fontSize = 8.sp,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp).clearAndSetSemantics {},
         )
         HorizontalDivider(
             modifier  = Modifier.weight(1f),
@@ -1431,6 +1204,13 @@ private fun CelestialRosette() {
                 }
             }
         }
-        Text("☽ ✦ ☾", fontSize = 28.sp, color = Gold)
+        // Sized in dp, not sp: this is a picture, and must stay inside its ring when the
+        // reader has large text turned on.
+        Text(
+            "☽ ✦ ☾",
+            fontSize = with(LocalDensity.current) { 28.dp.toSp() },
+            color = Gold,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }

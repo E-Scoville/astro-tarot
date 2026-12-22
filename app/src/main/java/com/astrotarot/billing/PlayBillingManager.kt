@@ -15,7 +15,12 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.astrotarot.data.EntitlementStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
@@ -52,6 +57,7 @@ class PlayBillingManager(context: Context) : BillingManager {
 
     private var billingClient: BillingClient? = null
     private var connecting = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** The purchase flow currently awaiting a [PurchasesUpdatedListener] callback, if any. */
     private var pendingPurchaseDeferred: CompletableDeferred<Result<Boolean>>? = null
@@ -94,15 +100,22 @@ class PlayBillingManager(context: Context) : BillingManager {
 
     override fun startConnection() {
         val existing = billingClient
-        if (existing != null && (existing.isReady || connecting)) return
+        if (connecting) return
+        if (existing != null && existing.isReady) {
+            // Already connected, so just ask again: a pending payment may have cleared.
+            scope.launch { restorePurchases() }
+            return
+        }
         connecting = true
         val client = existing ?: newBillingClient().also { billingClient = it }
         client.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(billingResult: BillingResult) {
                 connecting = false
-                // No further action needed here: an OK result just means the
-                // client is ready for later queryProductDetails/launchBillingFlow/
-                // queryPurchasesAsync calls made on demand.
+                // Pick up anything already owned: a purchase from before a reinstall,
+                // or a pending payment that has cleared since the app was last open.
+                if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                    scope.launch { restorePurchases() }
+                }
             }
 
             override fun onBillingServiceDisconnected() {
@@ -115,6 +128,7 @@ class PlayBillingManager(context: Context) : BillingManager {
     }
 
     override fun endConnection() {
+        scope.coroutineContext.cancelChildren()
         billingClient?.endConnection()
         billingClient = null
         connecting = false
@@ -186,13 +200,13 @@ class PlayBillingManager(context: Context) : BillingManager {
             return Result.failure(IllegalStateException("A Full Sky purchase is already in progress"))
         }
         if (!ensureConnected()) {
-            return Result.failure(IllegalStateException("Billing service is not available right now"))
+            return Result.failure(StoreUnavailableException())
         }
 
         val productDetails = queryFullSkyProductDetails()
-            .getOrElse { return Result.failure(it) }
+            .getOrElse { return Result.failure(StoreUnavailableException()) }
             ?: return Result.failure(
-                IllegalStateException("Full Sky is not available for purchase yet")
+                ProductUnavailableException()
             )
 
         val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
@@ -257,8 +271,9 @@ class PlayBillingManager(context: Context) : BillingManager {
             Purchase.PurchaseState.PENDING -> {
                 // Payment not yet finalized (e.g. a pending cash-based method).
                 // Entitlement is only granted once Play reports PURCHASED — this
-                // is neither a cancellation nor an error, just "not yet."
-                completePending(Result.success(false))
+                // is neither a cancellation nor an error, just "not yet," and the
+                // reader is told so.
+                completePending(Result.failure(PurchasePendingException()))
             }
             else -> completePending(Result.success(false))
         }
@@ -269,9 +284,9 @@ class PlayBillingManager(context: Context) : BillingManager {
         if (!ensureConnected()) {
             // Guardrail: an unreachable billing service must never revoke an
             // existing local entitlement — only ever leave it exactly as-is.
-            return Result.success(currentEntitlement)
+            return Result.failure(StoreUnavailableException())
         }
-        val client = billingClient ?: return Result.success(currentEntitlement)
+        val client = billingClient ?: return Result.failure(StoreUnavailableException())
 
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.INAPP)
@@ -288,7 +303,7 @@ class PlayBillingManager(context: Context) : BillingManager {
             // Query failed (e.g. offline). Per docs/monetization.md's ethical
             // guardrails: never revoke on a failed/empty query — only an
             // explicit, verified owned purchase ever changes entitlement here.
-            return Result.success(currentEntitlement)
+            return Result.failure(StoreUnavailableException())
         }
 
         val fullSkyPurchase = purchases.firstOrNull {
@@ -322,7 +337,14 @@ class PlayBillingManager(context: Context) : BillingManager {
         } else {
             // Couldn't confirm acknowledgement this time; don't grant yet, and
             // don't revoke whatever was already recorded.
-            Result.success(currentEntitlement)
+            Result.failure(StoreUnavailableException())
         }
+    }
+
+    override suspend fun fullSkyPrice(): String? {
+        if (!ensureConnected()) return null
+        return queryFullSkyProductDetails().getOrNull()
+            ?.oneTimePurchaseOfferDetails
+            ?.formattedPrice
     }
 }

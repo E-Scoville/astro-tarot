@@ -19,8 +19,8 @@ private val AstroColorScheme = darkColorScheme(
     onSurface           = Ivory,
     surfaceVariant      = IndigoCard,
     onSurfaceVariant    = DimIvory,           // cool muted ivory-blue
-    error               = ReversedRed,        // rich crimson-oxblood
-    onError             = Ivory,
+    error               = ReversedText,       // light crimson, readable as text
+    onError             = MidnightVelvet,
 )
 
 @Composable

@@ -1,6 +1,7 @@
 package com.astrotarot
 
 import com.astrotarot.data.EngineReadingBuilder
+import com.astrotarot.data.FileReadingHistoryStore
 import com.astrotarot.data.ReadingRecord
 import com.astrotarot.data.SavedCard
 import com.astrotarot.data.SavedSky
@@ -11,10 +12,12 @@ import com.astrotarot.engine.domain.model.AspectType
 import com.astrotarot.engine.domain.model.CelestialBody
 import com.astrotarot.engine.domain.model.PlanetPosition
 import com.astrotarot.engine.domain.model.Spreads
+import com.astrotarot.engine.domain.model.TransitNatalAspect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class EngineReadingBuilderTest {
 
@@ -122,5 +125,25 @@ class EngineReadingBuilderTest {
             built.spread.positions.map { it.label },
             reopened.spread.positions.map { it.label },
         )
+    }
+
+    @Test
+    fun `the birth-chart contact survives a save, a write to disk and a reopen`() {
+        val contact = TransitNatalAspect(CelestialBody.SATURN, CelestialBody.SUN, AspectType.SQUARE, 1.25)
+        val built = EngineReadingBuilder.build(40.2338, -111.6585, 1720000000000L, Spreads.SINGLE)
+            .let { it.copy(reading = it.reading.map { wc -> wc.copy(natalContact = contact) }) }
+
+        val file = File.createTempFile("history", ".json").apply { delete(); deleteOnExit() }
+        FileReadingHistoryStore(file).save(built.toRecord(savedAt = 7L))
+        val reopened = EngineReadingBuilder.restore(FileReadingHistoryStore(file).load().single())
+
+        assertEquals(built.reading, reopened.reading)
+    }
+
+    @Test
+    fun `a reopened reading gets its questions back`() {
+        val built = EngineReadingBuilder.build(40.2338, -111.6585, 1720000000000L, Spreads.ANGLES)
+        val reopened = EngineReadingBuilder.restore(built.toRecord())
+        assertEquals(Spreads.ANGLES.positions.map { it.prompt }, reopened.spread.positions.map { it.prompt })
     }
 }

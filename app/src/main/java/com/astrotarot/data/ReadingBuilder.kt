@@ -80,6 +80,7 @@ object EngineReadingBuilder : ReadingBuilder {
                     primaryInfluence = saved.primaryInfluence
                         ?.let { runCatching { CelestialBody.valueOf(it) }.getOrNull() },
                     reversalMarker   = saved.reversalMarker,
+                    natalContact     = saved.natalContact,
                 )
             }
         }
@@ -126,7 +127,12 @@ object EngineReadingBuilder : ReadingBuilder {
                 id        = record.spreadId,
                 name      = saved.name,
                 tagline   = "",
-                positions = saved.positionLabels.map { SpreadPosition(it) },
+                positions = saved.positionLabels.map { label ->
+                    // The question isn't stored. It belongs to the position, so it is
+                    // looked up by label and simply absent if that label has changed.
+                    val live = Spreads.byId(record.spreadId).positions.find { it.label == label }
+                    SpreadPosition(label, prompt = live?.prompt ?: "")
+                },
             )
         }
         val live = Spreads.byId(record.spreadId)
@@ -151,6 +157,7 @@ fun ReadingUiState.Success.toRecord(savedAt: Long = System.currentTimeMillis()):
                 reversed         = it.reversed,
                 primaryInfluence = it.primaryInfluence?.name,
                 reversalMarker   = it.reversalMarker,
+                natalContact     = it.natalContact,
             )
         },
         sky       = SavedSky(positions, aspects, ascendantDegree, midheavenDegree),

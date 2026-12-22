@@ -3,6 +3,7 @@ package com.astrotarot.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.astrotarot.engine.data.fromBirthData
+import com.astrotarot.engine.domain.model.CelestialBody
 import com.astrotarot.engine.domain.model.NatalChart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -71,7 +72,7 @@ class NatalStore(context: Context) {
             return null
         }
         if (data != cachedKey || cachedChart == null) {
-            cachedChart = NatalChart.fromBirthData(data.latitude, data.longitude, data.birthUtcMillis)
+            cachedChart = natalChartFor(data)
             cachedKey = data
         }
         cachedChart
@@ -82,8 +83,13 @@ class NatalStore(context: Context) {
         cachedKey = null
     }
 
-    /** Records (or overwrites) the birth data. */
+    /**
+     * Records (or overwrites) the birth data. The first save also turns the "read
+     * against my chart" toggle on: someone who has just typed in their birth details
+     * expects them to be used. Later edits leave the toggle as the reader set it.
+     */
     fun setBirthData(data: BirthData) {
+        val firstSave = _birthData.value == null
         prefs.edit()
             .putBoolean(KEY_HAS_BIRTH_DATA, true)
             .putLong(KEY_LAT, java.lang.Double.doubleToRawLongBits(data.latitude))
@@ -91,9 +97,11 @@ class NatalStore(context: Context) {
             .putLong(KEY_UTC_MILLIS, data.birthUtcMillis)
             .putString(KEY_ZONE_ID, data.zoneId)
             .putString(KEY_LABEL, data.label)
+            .putBoolean(KEY_TIME_UNKNOWN, data.timeUnknown)
             .apply()
         _birthData.value = data
         invalidateChartCache()
+        if (firstSave) setReadAgainstChart(true)
     }
 
     /** Forgets the birth data entirely. Leaves the toggle untouched. */
@@ -105,6 +113,7 @@ class NatalStore(context: Context) {
             .remove(KEY_UTC_MILLIS)
             .remove(KEY_ZONE_ID)
             .remove(KEY_LABEL)
+            .remove(KEY_TIME_UNKNOWN)
             .apply()
         _birthData.value = null
         invalidateChartCache()
@@ -124,6 +133,7 @@ class NatalStore(context: Context) {
             birthUtcMillis = prefs.getLong(KEY_UTC_MILLIS, 0L),
             zoneId         = prefs.getString(KEY_ZONE_ID, "UTC") ?: "UTC",
             label          = prefs.getString(KEY_LABEL, "") ?: "",
+            timeUnknown    = prefs.getBoolean(KEY_TIME_UNKNOWN, false),
         )
     }
 
@@ -135,6 +145,7 @@ class NatalStore(context: Context) {
         private const val KEY_UTC_MILLIS = "birth_utc_millis"
         private const val KEY_ZONE_ID = "birth_zone_id"
         private const val KEY_LABEL = "birth_label"
+        private const val KEY_TIME_UNKNOWN = "birth_time_unknown"
         private const val KEY_READ_AGAINST_CHART = "read_against_chart"
     }
 }
@@ -148,6 +159,8 @@ class NatalStore(context: Context) {
  * @param zoneId         the timezone the birth time was entered in, so it can be
  *                       displayed back faithfully (the instant itself is UTC)
  * @param label          a human-readable place/summary label for display
+ * @param timeUnknown    true when the reader does not know their birth time; the
+ *                       instant is then midday, and [natalChartFor] leaves out the Moon
  */
 data class BirthData(
     val latitude: Double,
@@ -155,4 +168,16 @@ data class BirthData(
     val birthUtcMillis: Long,
     val zoneId: String,
     val label: String,
+    val timeUnknown: Boolean = false,
 )
+
+/**
+ * The natal chart for [data]. Without a birth time the chart is cast for midday, which
+ * is close enough for every planet but the Moon: she covers about 13° a day, more than a
+ * tight contact allows for. She is left out rather than guessed at.
+ */
+fun natalChartFor(data: BirthData): NatalChart {
+    val chart = NatalChart.fromBirthData(data.latitude, data.longitude, data.birthUtcMillis)
+    if (!data.timeUnknown) return chart
+    return chart.copy(positions = chart.positions.filterNot { it.planet == CelestialBody.MOON })
+}

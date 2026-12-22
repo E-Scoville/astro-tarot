@@ -18,10 +18,10 @@ import com.astrotarot.data.EntitlementStore
 import com.astrotarot.data.NatalStore
 import com.astrotarot.engine.data.LocalEphemerisCalculator
 import com.astrotarot.engine.domain.AspectCalculator
-import com.astrotarot.engine.domain.model.AspectType
 import com.astrotarot.engine.domain.model.CelestialBody
 import com.astrotarot.engine.domain.model.PlanetPosition
-import com.astrotarot.engine.domain.model.TransitNatalAspect
+import com.astrotarot.ui.displayName
+import com.astrotarot.ui.natalContactPhrase
 
 /**
  * Posts the once-a-day "Today's Sky" reminder notification.
@@ -89,20 +89,7 @@ class DailySkyWorker(
         // orb, mirroring the engine's TIGHT_NATAL_THRESHOLD. Contacts are sorted
         // tightest-first, so the first that qualifies is the strongest.
         val best = contacts.firstOrNull { it.orb <= it.type.orb / 2.0 } ?: return null
-        return natalSentence(best)
-    }
-
-    /** Calm, descriptive phrasing for a transit-to-natal contact. Never alarming. */
-    private fun natalSentence(contact: TransitNatalAspect): String {
-        val moving = contact.transiting.display()
-        val natal = contact.natal.display()
-        return when (contact.type) {
-            AspectType.CONJUNCTION -> "$moving is crossing your natal $natal today."
-            AspectType.OPPOSITION  -> "$moving stands opposite your natal $natal today."
-            AspectType.TRINE       -> "$moving is in easy trine to your natal $natal today."
-            AspectType.SEXTILE     -> "$moving reaches toward your natal $natal today."
-            AspectType.SQUARE      -> "$moving is at a square to your natal $natal today."
-        }
+        return natalContactPhrase(best) + " today."
     }
 
     /**
@@ -121,7 +108,7 @@ class DailySkyWorker(
         val mercuryRetro = retrogrades.find { it.planet == CelestialBody.MERCURY }
         when {
             mercuryRetro != null -> parts += "Mercury is retrograde"
-            retrogrades.isNotEmpty() -> parts += "${retrogrades.first().planet.display()} is retrograde"
+            retrogrades.isNotEmpty() -> parts += "${retrogrades.first().planet.displayName} is retrograde"
         }
 
         if (parts.size < 2) {
@@ -157,7 +144,7 @@ class DailySkyWorker(
 
         val notification = NotificationCompat.Builder(applicationContext, DailySkyScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_sky)
-            .setContentTitle("Today's Sky")
+            .setContentTitle("Today's sky")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pendingIntent)
@@ -186,10 +173,6 @@ class DailySkyWorker(
         const val REQUEST_CODE = 1001
     }
 }
-
-/** "SUN" → "Sun". */
-private fun CelestialBody.display(): String =
-    name.lowercase().replaceFirstChar { it.uppercase() }
 
 /** "CANCER" → "Cancer". */
 private fun String.titleCase(): String =

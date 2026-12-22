@@ -22,9 +22,10 @@ import java.util.concurrent.TimeUnit
  * period keeps it landing at roughly the same time each day (WorkManager may defer
  * a little for batching/Doze — acceptable for a calm daily nudge).
  *
- * [ExistingPeriodicWorkPolicy.UPDATE] means re-enqueuing with a new time replaces
- * the schedule in place without dropping the unique work, so changing the reminder
- * time simply reschedules. Disabling cancels the unique work outright.
+ * [ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE] drops the old schedule and starts a
+ * new one, so a new time takes effect at its very next occurrence. (UPDATE would not do:
+ * it keeps the running 24-hour cycle and ignores the new initial delay once the reminder
+ * has fired for the first time.) Disabling cancels the unique work outright.
  *
  * Relies on WorkManager's default androidx.startup initialization — there is no
  * custom Configuration or manifest provider anywhere in the app.
@@ -45,7 +46,7 @@ object DailySkyScheduler {
             .addTag(WORK_NAME)
             .build()
         WorkManager.getInstance(context)
-            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+            .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, request)
     }
 
     /** Cancels the daily reminder. Safe to call when nothing is scheduled. */
@@ -53,7 +54,7 @@ object DailySkyScheduler {
         WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
     }
 
-    /** Reschedules to a new time-of-day (same as [enable]; UPDATE replaces in place). */
+    /** Reschedules to a new time-of-day (same as [enable], which replaces any schedule). */
     fun reschedule(context: Context, time: ReminderTime) = enable(context, time)
 
     /**
@@ -80,11 +81,11 @@ object DailySkyScheduler {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "The Daily Sky",
+            "Daily reminder",
             // LOW: a quiet once-a-day invitation, never an alarm — no sound, no intrusion.
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "A calm once-a-day note on the sky, inviting you to draw Today's Sky."
+            description = "One quiet note a day about the sky, with an invitation to draw today's card."
         }
         manager.createNotificationChannel(channel)
     }

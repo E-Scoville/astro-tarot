@@ -44,6 +44,6 @@ class FusedLocationProvider(context: Context) : LocationProvider {
                 .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
         }
         return fresh?.latitude?.let { it to fresh.longitude }
-            ?: throw Exception("Could not determine location.\nTry entering coordinates manually.")
+            ?: throw IllegalStateException("No location fix")
     }
 }

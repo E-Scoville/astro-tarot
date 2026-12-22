@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,16 +16,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,11 +40,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
@@ -46,9 +55,27 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,60 +83,49 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.foundation.Image
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.material3.AlertDialog
-import com.astrotarot.ui.artNouveauBackground
-import com.astrotarot.ui.LocalSoundManager
-import com.astrotarot.ui.Lore
-import com.astrotarot.ui.ASPECT_LORE
-import com.astrotarot.ui.PLANET_LORE
-import com.astrotarot.ui.markerLore
-import com.astrotarot.ui.influenceHeadline
-import com.astrotarot.ui.shareCard
 import com.astrotarot.engine.domain.model.Aspect
 import com.astrotarot.engine.domain.model.PlanetPosition
 import com.astrotarot.engine.domain.model.WeightedCard
+import com.astrotarot.engine.domain.model.ZodiacSign
+import com.astrotarot.ui.ASPECT_LORE
+import com.astrotarot.ui.LocalSoundManager
+import com.astrotarot.ui.Lore
+import com.astrotarot.ui.PLANET_LORE
 import com.astrotarot.ui.ReadingUiState
+import com.astrotarot.ui.artNouveauBackground
+import com.astrotarot.ui.cardImageRes
+import com.astrotarot.ui.cardInfluenceCaption
+import com.astrotarot.ui.cardReason
+import com.astrotarot.ui.displayName
+import com.astrotarot.ui.glyph
+import com.astrotarot.ui.markerLore
+import com.astrotarot.ui.shareCard
 import com.astrotarot.ui.theme.CardBack
-import com.astrotarot.ui.theme.IndigoCard
 import com.astrotarot.ui.theme.DimIvory
 import com.astrotarot.ui.theme.Gold
 import com.astrotarot.ui.theme.GoldFrameBrush
 import com.astrotarot.ui.theme.GoldTextBrush
 import com.astrotarot.ui.theme.HarmonyTeal
+import com.astrotarot.ui.theme.IndigoCard
 import com.astrotarot.ui.theme.IndigoSurface
-import com.astrotarot.ui.theme.ReversedRed
 import com.astrotarot.ui.theme.Ivory
+import com.astrotarot.ui.theme.PaleGold
+import com.astrotarot.ui.theme.ReversedRed
+import com.astrotarot.ui.theme.ReversedText
 import com.astrotarot.ui.theme.TensionRose
-import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.withTransform
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm zzz")
 
-private val PLANET_GLYPHS = mapOf(
-    "SUN"     to "☉",
-    "MOON"    to "☽",
-    "MERCURY" to "☿",
-    "VENUS"   to "♀",
-    "MARS"    to "♂",
-    "JUPITER" to "♃",
-    "SATURN"  to "♄",
-    "URANUS"  to "♅",
-    "NEPTUNE" to "♆",
-    "PLUTO"   to "♇",
-)
+// The card scans' own proportions (452 × 809), so the art fills its frame exactly.
+private const val CARD_ASPECT = 452f / 809f
 
 @Composable
 fun ReadingScreen(
@@ -118,19 +134,41 @@ fun ReadingScreen(
     onKeepReading: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val utcTime      = Instant.ofEpochMilli(state.timestamp)
+    val castTime     = Instant.ofEpochMilli(state.timestamp)
         .atZone(ZoneId.systemDefault())
         .format(TIME_FMT)
     val soundManager = LocalSoundManager.current
-    var soundOn      by remember { mutableStateOf(true) }
+    // The manager remembers the setting between readings, so start from what it says.
+    var soundOn      by remember { mutableStateOf(!(soundManager?.muted ?: false)) }
+
+    // How many cards have been turned over. Kept here and not in each card, so scrolling
+    // away and back, or rotating the phone, does not deal them all again.
+    val cardCount = state.reading.size
+    var revealedCount by rememberSaveable(state.timestamp) { mutableIntStateOf(0) }
+    LaunchedEffect(state.timestamp) {
+        if (revealedCount >= cardCount) return@LaunchedEffect
+        // For larger spreads (e.g. the Twelve Houses) a shorter per-card stagger keeps
+        // the full reveal from taking forever; 3-card spreads keep the original pacing.
+        val staggerMs = if (cardCount > 3) 200L else 500L
+        delay(300L)
+        while (revealedCount < cardCount) {
+            soundManager?.playFlip()   // swoosh as the card begins to turn
+            revealedCount++
+            launch {
+                delay(FLIP_MS / 2L)    // the face comes round halfway through the flip
+                soundManager?.playReveal()
+            }
+            delay(staggerMs)
+        }
+    }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .artNouveauBackground()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp),
+            .systemBarsPadding()
+            .padding(horizontal = 24.dp),
     ) {
         // ── Header ────────────────────────────────────────────
         item {
@@ -144,7 +182,8 @@ fun ReadingScreen(
                     text = "YOUR READING",
                     style = MaterialTheme.typography.titleLarge.copy(brush = GoldTextBrush),
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 4.sp,
+                    letterSpacing = 3.sp,
+                    modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 TextButton(
                     onClick = {
@@ -152,25 +191,32 @@ fun ReadingScreen(
                         soundManager?.muted = !soundOn
                     },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
-                    modifier = Modifier.semantics {
-                        contentDescription = if (soundOn) "Mute sound" else "Unmute sound"
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = "Sound"
+                        role = Role.Switch
+                        toggleableState = ToggleableState(soundOn)
+                        onClick {
+                            soundOn = !soundOn
+                            soundManager?.muted = !soundOn
+                            true
+                        }
                     },
                 ) {
                     Text(
-                        text = "♪",
-                        color = if (soundOn) Gold.copy(alpha = 0.7f) else DimIvory.copy(alpha = 0.3f),
-                        fontSize = 16.sp,
+                        text = if (soundOn) "♪ on" else "♪ off",
+                        color = if (soundOn) Gold else DimIvory,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
             Text(
-                text = "${"%.3f".format(state.lat)}°, ${"%.3f".format(state.lon)}°  ·  $utcTime",
-                style = MaterialTheme.typography.bodySmall,
-                color = DimIvory,
+                text = state.spread.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ivory,
                 modifier = Modifier.padding(top = 2.dp),
             )
             Text(
-                text = state.spread.name,
+                text = "$castTime  ·  ${"%.2f".format(state.lat)}°, ${"%.2f".format(state.lon)}°",
                 style = MaterialTheme.typography.labelSmall,
                 color = DimIvory,
                 modifier = Modifier.padding(top = 2.dp),
@@ -180,44 +226,54 @@ fun ReadingScreen(
 
         // ── Spread ──────────────────────────────────────────────
         item {
-            // For larger spreads (e.g. the Twelve Houses) a shorter per-card stagger keeps
-            // the full reveal from taking forever; 3-card spreads keep the original pacing.
-            val cardCount = state.reading.size
-            val staggerMs = if (cardCount > 3) 200L else 500L
-            // Grid of up to 3 cards per row; partial rows are centered.
+            // Grid of up to 3 cards per row; partial rows are centered. With large text on,
+            // two to a row, so that names are not broken in the middle of a word.
+            val perRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 3
             // A single-card spread gets a larger, centered presentation.
-            state.reading.chunked(3).forEachIndexed { rowIdx, rowCards ->
+            state.reading.chunked(perRow).forEachIndexed { rowIdx, rowCards ->
                 if (rowIdx > 0) Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val sidePad = if (cardCount == 1) 0.2f else (3 - rowCards.size) / 2f
+                    val sidePad = if (cardCount == 1) 0f else (perRow - rowCards.size) / 2f
+                    if (cardCount == 1) Spacer(Modifier.weight(1f))
                     if (sidePad > 0f) Spacer(Modifier.weight(sidePad))
                     rowCards.forEachIndexed { j, wc ->
-                        val i = rowIdx * 3 + j
+                        val i = rowIdx * perRow + j
                         FlippingTarotCard(
                             weightedCard   = wc,
                             positionLabel  = state.spread.positions.getOrNull(i)?.label ?: "",
-                            revealDelayMs  = 300L + i * staggerMs,
-                            modifier       = Modifier.weight(1f),
+                            prompt         = state.spread.positions.getOrNull(i)?.prompt ?: "",
+                            revealed       = i < revealedCount,
+                            // A lone card has the screen to itself, so let it be seen.
+                            large          = cardCount == 1,
+                            modifier       = if (cardCount == 1) Modifier.widthIn(max = 220.dp)
+                                             else Modifier.weight(1f),
                         )
                     }
+                    if (cardCount == 1) Spacer(Modifier.weight(1f))
                     if (sidePad > 0f) Spacer(Modifier.weight(sidePad))
                 }
             }
-            Spacer(Modifier.height(32.dp))
+            Text(
+                text = if (cardCount == 1) "Tap the card to read it" else "Tap any card to read it",
+                style = MaterialTheme.typography.bodySmall,
+                color = Gold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            )
+            Spacer(Modifier.height(24.dp))
         }
 
         // ── Active Aspects ─────────────────────────────────────
         item {
-            ExpandableSection(title = "ACTIVE ASPECTS  (${state.aspects.size})") {
+            ExpandableSection(title = "How the planets meet (${state.aspects.size})") {
                 if (state.aspects.isNotEmpty()) {
                     Text(
-                        text = "tap a row to learn what it means",
+                        text = "Tap a row to learn what it means.",
                         style = MaterialTheme.typography.labelSmall,
-                        color = DimIvory.copy(alpha = 0.55f),
-                        fontStyle = FontStyle.Italic,
+                        color = DimIvory,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
@@ -228,11 +284,11 @@ fun ReadingScreen(
 
         // ── Planet Positions ───────────────────────────────────
         item {
-            ExpandableSection(title = "PLANETARY POSITIONS") {
+            ExpandableSection(title = "Where the planets are") {
                 state.positions.forEach { PlanetRow(it) }
                 Text(
-                    text = "Ascendant ${"%.1f".format(state.ascendantDegree)}°" +
-                            "  ·  MC ${"%.1f".format(state.midheavenDegree)}°",
+                    text = "Rising: ${signAndDegree(state.ascendantDegree)}" +
+                            "\nMidheaven: ${signAndDegree(state.midheavenDegree)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = DimIvory,
                     modifier = Modifier.padding(top = 6.dp),
@@ -252,27 +308,32 @@ fun ReadingScreen(
                 shape  = RoundedCornerShape(4.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (state.isSaved) DimIvory.copy(alpha = 0.25f) else Gold.copy(alpha = 0.5f),
+                    if (state.isSaved) DimIvory.copy(alpha = 0.25f) else Gold,
                 ),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = IndigoSurface.copy(alpha = 0.25f),
-                    contentColor   = Gold.copy(alpha = 0.85f),
-                    disabledContentColor = DimIvory.copy(alpha = 0.5f),
+                    contentColor   = Gold,
+                    disabledContentColor = DimIvory,
                 ),
-                modifier = Modifier.fillMaxWidth().height(46.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             ) {
                 Text(
-                    text = if (state.isSaved) "✦  KEPT  ✦" else "KEEP THIS READING",
+                    text = if (state.isSaved) "✦  SAVED  ✦" else "SAVE THIS READING",
                     letterSpacing = 2.sp,
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
             Text(
-                text = if (state.isSaved) "This reading is in your saved readings."
-                       else "Unkept readings are not stored.",
+                text = when {
+                    state.isSaved    -> "You'll find it under Saved readings on the first screen."
+                    state.saveFailed -> "It couldn't be saved. Your phone may be out of space. Try again."
+                    else             -> "A reading you don't save is gone once you leave it."
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = DimIvory.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 6.dp),
+                color = if (state.saveFailed) MaterialTheme.colorScheme.error else DimIvory,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
             )
             Spacer(Modifier.height(16.dp))
         }
@@ -287,7 +348,7 @@ fun ReadingScreen(
                     containerColor = IndigoSurface.copy(alpha = 0.4f),
                     contentColor   = Gold,
                 ),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
             ) {
                 Text("✦  NEW READING  ✦", fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             }
@@ -298,60 +359,50 @@ fun ReadingScreen(
 
 // ── Flipping card ─────────────────────────────────────────────────────────────
 
+private const val FLIP_MS = 700
+
 @Composable
 fun FlippingTarotCard(
     weightedCard: WeightedCard,
     positionLabel: String,
-    revealDelayMs: Long,
+    prompt: String,
+    revealed: Boolean,
     modifier: Modifier = Modifier,
+    large: Boolean = false,
 ) {
     val context = LocalContext.current
-    var revealed by remember { mutableStateOf(false) }
-    var showDetail by remember { mutableStateOf(false) }
+    var showDetail by rememberSaveable { mutableStateOf(false) }
 
-    // Derive the drawable resource name from the card name.
-    // Expected pattern: "card_the_fool", "card_ace_of_wands", "card_king_of_swords", etc.
-    val imageResId = remember(weightedCard.card.name) {
-        val resName = "card_" + weightedCard.card.name.lowercase().replace(" ", "_")
-        context.resources.getIdentifier(resName, "drawable", context.packageName)
-    }
-
-    val soundManager = LocalSoundManager.current
-    LaunchedEffect(Unit) {
-        delay(revealDelayMs)
-        soundManager?.playFlip()   // swoosh as card begins to turn
-        revealed = true
-        delay(350)                 // halfway through the 700 ms flip animation
-        soundManager?.playReveal() // chime as face appears
-    }
+    val imageResId = remember(weightedCard.card.name) { cardImageRes(context, weightedCard.card.name) }
 
     val rotation by animateFloatAsState(
         targetValue    = if (revealed) 0f else 180f,
-        animationSpec  = tween(700, easing = FastOutSlowInEasing),
+        animationSpec  = tween(FLIP_MS, easing = FastOutSlowInEasing),
         label          = "cardFlip",
     )
+    val faceUp = rotation <= 90f
 
     if (showDetail) {
-        CardDetailDialog(weightedCard, imageResId, onDismiss = { showDetail = false })
+        CardDetailDialog(weightedCard, imageResId, positionLabel, prompt, onDismiss = { showDetail = false })
     }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier,
+        modifier = modifier.then(
+            if (faceUp) Modifier.clickable(onClickLabel = "Read this card") { showDetail = true }
+            else Modifier
+        ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(185.dp)
+                .aspectRatio(CARD_ASPECT)
                 .graphicsLayer {
                     rotationY      = rotation
                     cameraDistance = 12f * density
-                }
-                .then(
-                    if (revealed) Modifier.clickable { showDetail = true } else Modifier
-                ),
+                },
         ) {
-            if (rotation <= 90f) {
+            if (faceUp) {
                 if (imageResId != 0) {
                     CardImageFace(imageResId, weightedCard.card.name, weightedCard.reversed)
                 } else {
@@ -362,49 +413,45 @@ fun FlippingTarotCard(
             }
         }
 
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(8.dp))
 
-        // Card name appears after the flip completes
-        if (revealed) {
+        // The caption appears with the face, never before it. Its space is taken up from
+        // the start, so nothing below jumps as the cards turn.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = if (faceUp) Modifier else Modifier.alpha(0f).clearAndSetSemantics {},
+        ) {
             Text(
-                text      = weightedCard.card.name,
-                style     = MaterialTheme.typography.labelSmall,
-                color     = if (weightedCard.reversed) ReversedRed else Gold,
-                textAlign = TextAlign.Center,
-                maxLines  = 2,
-                overflow  = TextOverflow.Ellipsis,
-                fontSize  = 10.sp,
+                text       = weightedCard.card.name,
+                style      = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color      = if (weightedCard.reversed) ReversedText else Gold,
+                textAlign  = TextAlign.Center,
+                lineHeight = if (large) 24.sp else 18.sp,
             )
             if (weightedCard.reversed) {
                 Text(
-                    text     = "reversed",
-                    style    = MaterialTheme.typography.labelSmall,
-                    color    = ReversedRed.copy(alpha = 0.7f),
-                    fontSize = 8.sp,
+                    text  = "reversed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ReversedText,
                 )
             }
-            weightedCard.primaryInfluence?.let { planet ->
-                val glyph  = PLANET_GLYPHS[planet.name] ?: ""
-                val label  = planet.name.lowercase().replaceFirstChar { it.uppercase() }
-                val marker = weightedCard.reversalMarker ?: ""
+            cardInfluenceCaption(weightedCard)?.let { caption ->
                 Text(
-                    text      = "$glyph $label $marker".trim(),
+                    text      = caption,
                     style     = MaterialTheme.typography.labelSmall,
-                    color     = if (weightedCard.reversed) TensionRose.copy(alpha = 0.65f)
-                                else Gold.copy(alpha = 0.60f),
+                    color     = if (weightedCard.reversed) TensionRose else PaleGold,
                     textAlign = TextAlign.Center,
-                    fontSize  = 8.sp,
                 )
             }
         }
 
-        Spacer(Modifier.height(3.dp))
         Text(
             text      = positionLabel,
             style     = MaterialTheme.typography.labelSmall,
             color     = DimIvory,
             textAlign = TextAlign.Center,
-            fontSize  = 9.sp,
+            modifier  = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -481,7 +528,7 @@ private fun CardTextFace(wc: WeightedCard) {
             text       = wc.card.name.uppercase(),
             style      = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            color      = if (wc.reversed) ReversedRed else Gold,
+            color      = if (wc.reversed) ReversedText else Gold,
             textAlign  = TextAlign.Center,
             lineHeight = 16.sp,
             maxLines   = 2,
@@ -489,26 +536,17 @@ private fun CardTextFace(wc: WeightedCard) {
         )
         if (wc.reversed) {
             Text("REVERSED", style = MaterialTheme.typography.labelSmall,
-                color = ReversedRed, fontSize = 9.sp, letterSpacing = 1.sp)
+                color = ReversedText)
         } else {
             Spacer(Modifier.height(12.dp))
         }
         Text(
             text      = if (wc.reversed) wc.card.reversedDescription else wc.card.baseDescription,
-            style     = MaterialTheme.typography.bodySmall,
+            style     = MaterialTheme.typography.labelSmall,
             color     = Ivory,
             textAlign = TextAlign.Center,
-            fontSize  = 10.sp,
-            lineHeight = 13.sp,
-            maxLines  = 4,
+            maxLines  = 6,
             overflow  = TextOverflow.Ellipsis,
-        )
-        Text(
-            text      = "${"%.1f".format(wc.weight)}×",
-            style     = MaterialTheme.typography.labelSmall,
-            color     = Gold,
-            fontSize  = 10.sp,
-            fontStyle = FontStyle.Italic,
         )
     }
 }
@@ -518,6 +556,8 @@ private fun CardBackFace() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // Clip first: the pattern's diagonals run past the card's edges.
+            .clip(RoundedCornerShape(6.dp))
             .background(CardBack)
             .drawWithContent {
                 drawContent()
@@ -671,157 +711,178 @@ private fun DrawScope.drawArtNouveauPattern() {
 private fun CardDetailDialog(
     wc: WeightedCard,
     imageResId: Int,
+    positionLabel: String,
+    prompt: String,
     onDismiss: () -> Unit,
 ) {
-    val nameColor = if (wc.reversed) ReversedRed else Gold
+    val nameColor = if (wc.reversed) ReversedText else Gold
     val description = if (wc.reversed) wc.card.reversedDescription else wc.card.baseDescription
+    val context = LocalContext.current
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
             shape  = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(containerColor = IndigoSurface),
+            border = BorderStroke(1.dp, Gold.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
+            // The text scrolls and the buttons do not, so Close is always in reach however
+            // small the phone or large the type.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 20.dp),
             ) {
+                if (positionLabel.isNotBlank()) {
+                    Text(
+                        text      = positionLabel,
+                        style     = MaterialTheme.typography.bodySmall,
+                        color     = DimIvory,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
                 if (imageResId != 0) {
                     Image(
                         painter = painterResource(imageResId),
-                        contentDescription = if (wc.reversed) "${wc.card.name}, reversed" else wc.card.name,
+                        // The name follows as text, so reading it here too would say it twice.
+                        contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .height(260.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(300.dp)
+                            .aspectRatio(CARD_ASPECT)
+                            .ornateFrame(if (wc.reversed) ReversedRed else Gold)
                             .rotate(if (wc.reversed) 180f else 0f),
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
                 }
 
                 Text(
-                    text       = wc.card.name.uppercase(),
-                    style      = MaterialTheme.typography.titleMedium,
+                    text       = wc.card.name,
+                    style      = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color      = nameColor,
-                    letterSpacing = 2.sp,
+                    textAlign  = TextAlign.Center,
+                    modifier   = Modifier.semantics { heading() },
                 )
                 if (wc.reversed) {
                     Text(
-                        text  = "REVERSED",
-                        color = ReversedRed,
-                        style = MaterialTheme.typography.labelSmall,
-                        letterSpacing = 2.sp,
+                        text  = "Reversed",
+                        color = ReversedText,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                PlanetInfluenceLabel(wc)
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Text(
                     text      = description,
                     style     = MaterialTheme.typography.bodyMedium,
                     color     = Ivory,
                     textAlign = TextAlign.Center,
-                    lineHeight = 22.sp,
                 )
 
-                Spacer(Modifier.height(8.dp))
+                if (prompt.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text      = prompt,
+                        style     = MaterialTheme.typography.bodyMedium,
+                        color     = PaleGold,
+                        fontStyle = FontStyle.Italic,
+                        textAlign = TextAlign.Center,
+                    )
+                }
 
-                Text(
-                    text      = "Resonance: ${"%.2f".format(wc.weight)}×",
-                    style     = MaterialTheme.typography.bodySmall,
-                    color     = Gold,
-                    fontStyle = FontStyle.Italic,
-                )
+                CardReasonPanel(wc)
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
+            }
 
-                // Share fires off a generated card image (falling back to a
-                // text share if image generation fails); see ShareCard.kt.
-                val context = LocalContext.current
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { shareCard(context, wc) }) {
-                        Text("✦ SHARE ✦", color = Gold.copy(alpha = 0.85f), letterSpacing = 2.sp)
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text("CLOSE", color = DimIvory, letterSpacing = 2.sp)
-                    }
+            // Share fires off a generated card image (falling back to a
+            // text share if image generation fails); see ShareCard.kt.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            ) {
+                TextButton(onClick = { shareCard(context, wc) }) {
+                    Text("Share", color = Gold)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Close", color = Ivory)
                 }
             }
         }
     }
 }
 
-// ── Planet influence label ────────────────────────────────────────────────────
+// ── Why this card ─────────────────────────────────────────────────────────────
 
+/**
+ * The signature payoff: why this card came up. Every card gets one. When no planet can
+ * honestly be named, [cardReason] says so instead of the panel going missing.
+ */
 @Composable
-private fun PlanetInfluenceLabel(wc: WeightedCard) {
-    // Surface the reveal whenever the sky OR the reader's own chart has something to say.
-    val planet   = wc.primaryInfluence ?: wc.natalContact?.transiting ?: return
-    val headline = influenceHeadline(wc) ?: return
+private fun CardReasonPanel(wc: WeightedCard) {
+    val reason = cardReason(wc)
+    val natal = wc.natalContact
+    // The same planets the wording names, in the order it names them.
+    val lores = if (natal != null) {
+        listOfNotNull(PLANET_LORE[natal.transiting], ASPECT_LORE[natal.type], PLANET_LORE[natal.natal]).distinct()
+    } else {
+        listOfNotNull(
+            wc.primaryInfluence?.let { PLANET_LORE[it] },
+            if (wc.reversed) markerLore(wc.reversalMarker) else null,
+        )
+    }
 
     var showLore by remember { mutableStateOf(false) }
-    if (showLore) {
-        val lores = listOfNotNull(PLANET_LORE[planet], if (wc.reversed) markerLore(wc.reversalMarker) else null)
-        LoreDialog(lores = lores, onDismiss = { showLore = false })
-    }
+    if (showLore) LoreDialog(lores = lores, onDismiss = { showLore = false })
 
-    // This is the signature "why this card" payoff: the sky pulled this
-    // specific card, made unmissable and shareable via the SHARE action below.
-    // With a natal chart in play the subtitle names the actual birth-chart contact,
-    // so a paid "Your Sky" reading visibly differs from a free one.
     val accentColor = if (wc.reversed) TensionRose else Gold
-    val natal = wc.natalContact
-    val subtitle = when {
-        natal != null -> {
-            val natalName = natal.natal.name.lowercase().replaceFirstChar { it.uppercase() }
-            "transiting ${natal.type.label.lowercase()} to your natal $natalName — weighted by Your Sky"
-        }
-        wc.reversed -> when (wc.reversalMarker) {
-            "℞"  -> "retrograde — resisting this card's emergence"
-            "□"  -> "in square tension — this card appears against its current"
-            "☍"  -> "in opposition — this card appears under resistance"
-            else -> "in tension — this card appears against the current sky"
-        }
-        else -> "strongest planetary influence in this reading"
-    }
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp)
+            .padding(top = 16.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(accentColor.copy(alpha = 0.08f))
-            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .clickable { showLore = true }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .semantics { contentDescription = "Tap for what this influence means" },
+            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .then(
+                if (lores.isEmpty()) Modifier
+                else Modifier.clickable(onClickLabel = "What this influence means") { showLore = true }
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(
-            text  = "✦  WHY THIS CARD  ✦  ⓘ",
-            color = accentColor.copy(alpha = 0.55f),
+            text  = "Why this card",
+            color = DimIvory,
             style = MaterialTheme.typography.labelSmall,
-            letterSpacing = 2.sp,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text       = headline,
+            text       = reason.headline,
             color      = accentColor,
-            style      = MaterialTheme.typography.titleMedium,
+            style      = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold,
             textAlign  = TextAlign.Center,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text      = subtitle,
-            color     = DimIvory,
-            style     = MaterialTheme.typography.labelSmall,
-            fontStyle = FontStyle.Italic,
+            text      = reason.detail,
+            color     = Ivory,
+            style     = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
         )
+        if (lores.isNotEmpty()) {
+            Text(
+                text     = "Tap to learn more",
+                color    = accentColor,
+                style    = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 
@@ -829,7 +890,7 @@ private fun PlanetInfluenceLabel(wc: WeightedCard) {
 
 @Composable
 private fun ExpandableSection(title: String, content: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -840,7 +901,12 @@ private fun ExpandableSection(title: String, content: @Composable () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded }
+                .clickable(onClickLabel = if (expanded) "Close" else "Open") { expanded = !expanded }
+                .semantics {
+                    heading()
+                    stateDescription = if (expanded) "Open" else "Closed"
+                }
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment     = Alignment.CenterVertically,
@@ -859,15 +925,20 @@ private fun ExpandableSection(title: String, content: @Composable () -> Unit) {
                     " ✦ ",
                     color    = Gold.copy(alpha = 0.6f),
                     fontSize = 8.sp,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
                 Text(
                     title,
                     style        = MaterialTheme.typography.labelLarge,
                     color        = MaterialTheme.colorScheme.primary,
-                    letterSpacing = 1.sp,
                 )
             }
-            Text(if (expanded) "▲" else "▼", color = DimIvory, fontSize = 9.sp)
+            Text(
+                if (expanded) "▲" else "▼",
+                color = DimIvory,
+                fontSize = 12.sp,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
         }
         AnimatedVisibility(visible = expanded, enter = expandVertically(), exit = shrinkVertically()) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -893,21 +964,20 @@ private fun AspectRow(aspect: Aspect) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClickLabel = "What this means") { showLore = true }
             .heightIn(min = 48.dp)
-            .clickable { showLore = true }
             .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment     = Alignment.CenterVertically,
     ) {
-        Text("${aspect.planet1.name.take(4)} ${aspect.type.symbol} ${aspect.planet2.name.take(4)}",
+        Text(
+            "${aspect.planet1.displayName} ${aspect.type.symbol} ${aspect.planet2.displayName}",
             style = MaterialTheme.typography.bodySmall, color = Ivory,
-            modifier = Modifier.width(130.dp))
-        Text(aspect.type.label, style = MaterialTheme.typography.bodySmall,
-            color = color, modifier = Modifier.width(80.dp))
-        Text("${"%.1f".format(aspect.orb)}° orb  ⓘ",
-            style = MaterialTheme.typography.bodySmall,
-            color = DimIvory,
-            modifier = Modifier.semantics { contentDescription = "Tap for what this aspect means" })
+            modifier = Modifier.weight(1f),
+        )
+        Text(aspect.type.label, style = MaterialTheme.typography.bodySmall, color = color)
+        Text("ⓘ", style = MaterialTheme.typography.bodySmall, color = DimIvory,
+            modifier = Modifier.clearAndSetSemantics {})
     }
 }
 
@@ -922,7 +992,7 @@ private fun LoreDialog(lores: List<Lore>, onDismiss: () -> Unit) {
         shape            = RoundedCornerShape(8.dp),
         modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 lores.forEachIndexed { i, lore ->
                     if (i > 0) {
                         Spacer(Modifier.height(14.dp))
@@ -966,7 +1036,7 @@ fun DiscardReadingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
         title = {
             Text(
-                text = "Discard this reading?",
+                text = "Leave without saving?",
                 color = Gold,
                 style = MaterialTheme.typography.titleMedium,
                 letterSpacing = 1.sp,
@@ -974,19 +1044,19 @@ fun DiscardReadingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         },
         text = {
             Text(
-                text = "This reading hasn't been kept. Leaving now will lose it for good.",
+                text = "This reading hasn't been saved. If you leave now, it's gone for good.",
                 color = Ivory,
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("DISCARD", color = TensionRose, letterSpacing = 2.sp)
+                Text("Leave", color = ReversedText)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("KEEP LOOKING", color = DimIvory, letterSpacing = 2.sp)
+                Text("Stay", color = Ivory)
             }
         },
     )
@@ -994,23 +1064,31 @@ fun DiscardReadingDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 // ── Planet row ────────────────────────────────────────────────────────────────
 
+/** "Capricorn 15°": where a planet stands as astrologers say it, not 285° round the circle. */
+private fun signAndDegree(longitude: Double): String {
+    val along = ((longitude % 360.0) + 360.0) % 360.0
+    val sign = ZodiacSign.entries[(along / 30.0).toInt().coerceIn(0, 11)]
+    return "${sign.name.lowercase().replaceFirstChar { it.uppercase() }} ${(along % 30.0).toInt()}°"
+}
+
 @Composable
 private fun PlanetRow(pos: PlanetPosition) {
-    val retro = if (pos.isRetrograde) " ℞" else ""
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(pos.planet.name.take(7) + retro, style = MaterialTheme.typography.bodySmall,
+        Text(
+            "${pos.planet.glyph} ${pos.planet.displayName}" + if (pos.isRetrograde) " ℞" else "",
+            style = MaterialTheme.typography.bodySmall,
             color = if (pos.isRetrograde) TensionRose else Ivory,
-            modifier = Modifier.width(90.dp))
-        Text(pos.sign.lowercase().replaceFirstChar { it.uppercase() },
-            style = MaterialTheme.typography.bodySmall, color = DimIvory,
-            modifier = Modifier.width(90.dp))
-        Text("${"%.1f".format(pos.longitude)}°", style = MaterialTheme.typography.bodySmall,
-            color = DimIvory, modifier = Modifier.width(52.dp), textAlign = TextAlign.End)
-        Text("H${pos.house}", style = MaterialTheme.typography.bodySmall,
-            color = Gold.copy(alpha = 0.7f), modifier = Modifier.width(32.dp),
-            textAlign = TextAlign.End)
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            signAndDegree(pos.longitude),
+            style = MaterialTheme.typography.bodySmall,
+            color = DimIvory,
+            modifier = Modifier.weight(1f),
+        )
+        Text("House ${pos.house}", style = MaterialTheme.typography.bodySmall, color = Gold)
     }
 }

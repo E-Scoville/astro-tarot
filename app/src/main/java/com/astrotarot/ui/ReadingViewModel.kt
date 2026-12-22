@@ -47,10 +47,16 @@ sealed class ReadingUiState {
         val spread: Spread,
         /** When this reading was kept, or null while it is only being looked at. */
         val savedAt: Long? = null,
+        /** True when the last attempt to save this reading failed. */
+        val saveFailed: Boolean = false,
     ) : ReadingUiState() {
         val isSaved: Boolean get() = savedAt != null
     }
-    data class Error(val message: String) : ReadingUiState()
+    data class Error(
+        val message: String,
+        /** True when choosing a place by name would get the reader past this. */
+        val needsPlace: Boolean = false,
+    ) : ReadingUiState()
 }
 
 class ReadingViewModel(
@@ -67,6 +73,12 @@ class ReadingViewModel(
 
     private val _state = MutableStateFlow<ReadingUiState>(ReadingUiState.Idle)
     val state: StateFlow<ReadingUiState> = _state.asStateFlow()
+
+    private val _choices = MutableStateFlow(DrawChoices())
+    /** The spread, place and time set up for the next draw. */
+    val choices: StateFlow<DrawChoices> = _choices.asStateFlow()
+
+    fun updateChoices(choices: DrawChoices) { _choices.value = choices }
 
     private val _history = MutableStateFlow<List<ReadingRecord>>(emptyList())
     val history: StateFlow<List<ReadingRecord>> = _history.asStateFlow()
@@ -90,11 +102,17 @@ class ReadingViewModel(
             try {
                 val (lat, lon) = locationProvider.currentCoordinates()
                 _state.value = ReadingUiState.Calculating
-                finishReading(lat, lon, timestamp, spread)
+                try {
+                    finishReading(lat, lon, timestamp, spread)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.value = ReadingUiState.Error(CALCULATION_FAILED)
+                }
             } catch (e: CancellationException) {
                 throw e   // never swallow cancellation — structured concurrency depends on it
             } catch (e: Exception) {
-                _state.value = ReadingUiState.Error(e.message ?: "Location unavailable")
+                _state.value = ReadingUiState.Error(LOCATION_FAILED, needsPlace = true)
             }
         }
     }
@@ -113,7 +131,7 @@ class ReadingViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = ReadingUiState.Error(e.message ?: "Could not calculate reading")
+                _state.value = ReadingUiState.Error(CALCULATION_FAILED)
             }
         }
     }
@@ -127,13 +145,15 @@ class ReadingViewModel(
         val current = _state.value as? ReadingUiState.Success ?: return
         if (current.isSaved) return
         viewModelScope.launch {
-            val saved = current.copy(savedAt = savedAt)
+            val saved = current.copy(savedAt = savedAt, saveFailed = false)
             runCatching {
                 withContext(ioDispatcher) { historyStore.save(saved.toRecord(savedAt)) }
                 _history.value = withContext(ioDispatcher) { historyStore.load() }
             }.onSuccess {
                 // Only claim the reading is kept once it actually is.
                 if (_state.value === current) _state.value = saved
+            }.onFailure {
+                if (_state.value === current) _state.value = current.copy(saveFailed = true)
             }
         }
     }
@@ -163,9 +183,15 @@ class ReadingViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = ReadingUiState.Error(e.message ?: "Could not restore reading")
+                _state.value = ReadingUiState.Error(RESTORE_FAILED)
             }
         }
+    }
+
+    /** The reader said no to location access: ask for a place instead. */
+    fun onLocationDenied() {
+        if (isBusy()) return
+        _state.value = ReadingUiState.Error(LOCATION_DENIED, needsPlace = true)
     }
 
     fun reset() { _state.value = ReadingUiState.Idle }
@@ -196,6 +222,17 @@ class ReadingViewModel(
     }
 
     companion object {
+        // Shown to the reader as they stand. An exception's own message is written for
+        // developers, so it never reaches the screen.
+        const val LOCATION_FAILED =
+            "We couldn't find where you are. Search for your city below, or turn on location and try again."
+        const val LOCATION_DENIED =
+            "Astro Tarot isn't allowed to use your location. Search for your city below to draw from there."
+        const val CALCULATION_FAILED =
+            "This reading couldn't be cast. Try a different date or place."
+        const val RESTORE_FAILED =
+            "This saved reading couldn't be opened."
+
         fun factory(
             context: Context,
             natalChartProvider: () -> NatalChart? = { null },

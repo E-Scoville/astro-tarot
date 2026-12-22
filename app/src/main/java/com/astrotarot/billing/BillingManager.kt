@@ -55,16 +55,23 @@ interface BillingManager {
      *
      * Returns `Result.success(true)` once the purchase is completed,
      * acknowledged, and the entitlement persisted; `Result.success(false)` if
-     * the user cancelled; `Result.failure` on a billing error.
+     * the user cancelled; `Result.failure` otherwise, with [PurchasePendingException],
+     * [StoreUnavailableException] or [ProductUnavailableException] where one of those
+     * is the reason. [purchaseMessage] turns the result into words for the reader.
      */
     suspend fun purchaseFullSky(activity: Activity): Result<Boolean>
 
     /**
      * Re-derives entitlement from the store's purchase history (e.g. after a
      * reinstall, or a "Restore purchase" button) and persists it to
-     * [EntitlementStore]. Returns the resulting entitlement state.
+     * [EntitlementStore]. Returns the resulting entitlement state, or a
+     * [StoreUnavailableException] when the store could not be asked, so that "you have
+     * no purchase" is never said on the strength of a lost connection.
      */
     suspend fun restorePurchases(): Result<Boolean>
+
+    /** The live, localized price of the Full Sky (e.g. "$4.99"), or null if it is unknown. */
+    suspend fun fullSkyPrice(): String?
 
     /**
      * Debug/testing hook: force the Full Sky entitlement on or off WITHOUT a
@@ -152,6 +159,8 @@ class NoopBillingManager(context: Context) : BillingManager {
             NotImplementedError("BillingManager: real Play Billing integration not wired yet")
         )
     }
+
+    override suspend fun fullSkyPrice(): String? = null
 
     override fun setEntitlementForTesting(unlocked: Boolean) {
         entitlementStore.setFullSkyUnlocked(unlocked)

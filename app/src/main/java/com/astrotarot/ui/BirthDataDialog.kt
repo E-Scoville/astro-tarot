@@ -4,6 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.location.Address
 import android.location.Geocoder
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,9 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +26,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,17 +41,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.astrotarot.R
 import com.astrotarot.data.BirthData
 import com.astrotarot.ui.theme.DimIvory
@@ -57,53 +59,34 @@ import com.astrotarot.ui.theme.Gold
 import com.astrotarot.ui.theme.IndigoCard
 import com.astrotarot.ui.theme.IndigoSurface
 import com.astrotarot.ui.theme.Ivory
-import com.astrotarot.ui.theme.ReversedRed
+import com.astrotarot.ui.theme.MidnightVelvet
+import com.astrotarot.ui.theme.ReversedText
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Calendar
 
 private val BIRTH_DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd  HH:mm")
 
-// A compact curated timezone list, so the birth time can be pinned to the zone it
-// was recorded in. Kept local to this dialog rather than reaching into WelcomeScreen.
-private val BIRTH_ZONES = listOf(
-    "Pacific/Honolulu"    to "Honolulu",
-    "America/Anchorage"   to "Anchorage",
-    "America/Los_Angeles" to "Los Angeles / Seattle",
-    "America/Denver"      to "Denver / Salt Lake City",
-    "America/Phoenix"     to "Phoenix (no DST)",
-    "America/Chicago"     to "Chicago / Dallas",
-    "America/New_York"    to "New York / Miami",
-    "America/Halifax"     to "Halifax / Atlantic",
-    "America/Sao_Paulo"   to "São Paulo / Buenos Aires",
-    "UTC"                 to "UTC",
-    "Europe/London"       to "London / Dublin",
-    "Europe/Paris"        to "Paris / Berlin / Rome",
-    "Europe/Athens"       to "Athens / Helsinki / Cairo",
-    "Europe/Moscow"       to "Moscow",
-    "Asia/Dubai"          to "Dubai / Muscat",
-    "Asia/Kolkata"        to "India",
-    "Asia/Bangkok"        to "Bangkok / Jakarta",
-    "Asia/Shanghai"       to "Beijing / Singapore",
-    "Asia/Tokyo"          to "Tokyo / Seoul",
-    "Australia/Sydney"    to "Sydney / Melbourne",
-    "Pacific/Auckland"    to "Auckland",
-)
+private val BIRTH_DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
-private fun ZoneId.birthOffsetLabel(): String {
-    val offset = ZonedDateTime.now(this).offset
-    return if (offset == ZoneOffset.UTC) "UTC" else "UTC$offset"
+/** Every timezone in a country (ISO code), by the names java.time uses. */
+private fun zonesOfCountry(countryCode: String?): List<ZoneId> {
+    if (countryCode.isNullOrBlank()) return emptyList()
+    return android.icu.util.TimeZone.getAvailableIDs(
+        android.icu.util.TimeZone.SystemTimeZoneType.CANONICAL_LOCATION, countryCode, null,
+    )
+        // ICU still says "Asia/Calcutta"; the two names are the same zone.
+        .map { if (it == "Asia/Calcutta") "Asia/Kolkata" else it }
+        .mapNotNull { runCatching { ZoneId.of(it) }.getOrNull() }
 }
-
-private fun ZoneId.birthFriendlyLabel(): String =
-    BIRTH_ZONES.find { ZoneId.of(it.first) == this }?.second ?: id
 
 private fun Address.birthDisplayName(): String = listOfNotNull(
     locality ?: featureName,
@@ -136,56 +119,79 @@ fun BirthDataDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedZone by remember {
-        mutableStateOf(
-            initial?.zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-        )
-    }
-    var birthDateTime by remember {
+    // Everything typed here is saveable, so turning the phone does not lose it.
+    // No zone until one is known: starting from the phone's own would quietly be wrong for
+    // anyone born somewhere else.
+    var zoneId by rememberSaveable { mutableStateOf(initial?.zoneId) }
+    val zone = zoneId?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+    var birthDate by rememberSaveable {
         mutableStateOf(
             initial?.let {
-                Instant.ofEpochMilli(it.birthUtcMillis).atZone(
-                    runCatching { ZoneId.of(it.zoneId) }.getOrNull() ?: ZoneId.systemDefault()
-                ).toLocalDateTime()
+                val z = runCatching { ZoneId.of(it.zoneId) }.getOrDefault(ZoneId.systemDefault())
+                Instant.ofEpochMilli(it.birthUtcMillis).atZone(z).toLocalDateTime()
             }
         )
     }
-    var showZonePicker by remember { mutableStateOf(false) }
+    var timeUnknown by rememberSaveable { mutableStateOf(initial?.timeUnknown ?: false) }
+    // Midday is the least wrong guess when the time is unknown. See natalChartFor.
+    val birthMoment = birthDate?.let { if (timeUnknown) it.toLocalDate().atTime(12, 0) else it }
+    var showZonePicker by rememberSaveable { mutableStateOf(false) }
 
     // Location: a place search plus an editable lat/lon, so a place with no geocoder
     // hit can still be entered by hand.
-    var searchQuery   by remember { mutableStateOf("") }
+    var searchQuery   by rememberSaveable { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<Address>>(emptyList()) }
     var isSearching   by remember { mutableStateOf(false) }
-    var searchError   by remember { mutableStateOf("") }
-    var latText by remember { mutableStateOf(initial?.latitude?.toString() ?: "") }
-    var lonText by remember { mutableStateOf(initial?.longitude?.toString() ?: "") }
-    var label   by remember { mutableStateOf(initial?.label ?: "") }
+    var searchError   by rememberSaveable { mutableStateOf("") }
+    var latText by rememberSaveable { mutableStateOf(initial?.latitude?.toString() ?: "") }
+    var lonText by rememberSaveable { mutableStateOf(initial?.longitude?.toString() ?: "") }
+    var label   by rememberSaveable { mutableStateOf(initial?.label ?: "") }
+    var countryCode by rememberSaveable { mutableStateOf<String?>(null) }
+    val countryZones = remember(countryCode) { zonesOfCountry(countryCode) }
+
+    // Once the birthplace is known its country often settles the timezone. Where it does
+    // not, a zone from some other country is certainly wrong, so ask again.
+    fun settleZone(zones: List<ZoneId>, at: LocalDateTime?) {
+        if (zones.isEmpty()) return
+        val settled = zoneForPlace(zones, at)
+        if (settled != null) zoneId = settled.id
+        else if (zones.none { it.id == zoneId }) zoneId = null
+    }
+
+    fun pickTime(date: LocalDate) {
+        val start = birthDate?.toLocalTime() ?: LocalTime.NOON
+        TimePickerDialog(
+            context,
+            R.style.AstroPickerDialog,
+            { _, hour, minute ->
+                birthDate = date.atTime(hour, minute)
+                settleZone(countryZones, birthDate)
+            },
+            start.hour,
+            start.minute,
+            true,
+        ).show()
+    }
 
     fun showDateTimePicker() {
-        val base = birthDateTime ?: LocalDateTime.now(selectedZone)
-        val cal = Calendar.getInstance().apply {
-            set(base.year, base.monthValue - 1, base.dayOfMonth, base.hour, base.minute)
-        }
+        // Opening on today would mean scrolling back through decades of months.
+        val base = birthDate?.toLocalDate() ?: LocalDate.now().minusYears(30).withDayOfYear(1)
         DatePickerDialog(
             context,
             R.style.AstroPickerDialog,
             { _, year, month, day ->
-                TimePickerDialog(
-                    context,
-                    R.style.AstroPickerDialog,
-                    { _, hour, minute ->
-                        birthDateTime = LocalDateTime.of(year, month + 1, day, hour, minute)
-                    },
-                    cal.get(Calendar.HOUR_OF_DAY),
-                    cal.get(Calendar.MINUTE),
-                    true,
-                ).show()
+                val date = LocalDate.of(year, month + 1, day)
+                if (timeUnknown) {
+                    birthDate = date.atTime(12, 0)
+                    settleZone(countryZones, birthDate)
+                } else {
+                    pickTime(date)
+                }
             },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH),
-        ).show()
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth,
+        ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
     }
 
     fun onSearch() {
@@ -200,28 +206,38 @@ fun BirthDataDialog(
                     @Suppress("DEPRECATION")
                     geocoder.getFromLocationName(searchQuery.trim(), 5) ?: emptyList()
                 }
-                if (results.isEmpty()) searchError = "No places found — try a different name, or enter coordinates below."
+                if (results.isEmpty()) searchError = "No places found. Try a different name, or enter coordinates below."
                 else searchResults = results
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                searchError = "Search unavailable. Check your connection, or enter coordinates below."
+                searchError = "The search isn't available right now. Check your connection, or enter coordinates below."
             }
             isSearching = false
         }
     }
 
     if (showZonePicker) {
-        BirthZonePickerDialog(
-            currentZone = selectedZone,
-            onSelect    = { selectedZone = it },
+        ZonePickerDialog(
+            title       = "Birth timezone",
+            currentZone = zone,
+            at          = birthMoment,
+            onSelect    = { zoneId = it.id },
             onDismiss   = { showZonePicker = false },
+            zones       = countryZones.takeIf { it.isNotEmpty() }?.map { it.id to it.friendlyLabel() }
+                ?: ALL_ZONES,
         )
     }
 
-    val lat = latText.trim().toDoubleOrNull()
-    val lon = lonText.trim().toDoubleOrNull()
-    val canSave = birthDateTime != null &&
-        lat != null && lat in -90.0..90.0 &&
-        lon != null && lon in -180.0..180.0
+    val lat = latText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
+    val lon = lonText.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+    // What is still missing, in words, so a Save that cannot be pressed says why.
+    val missing = listOfNotNull(
+        "your birth date".takeIf { birthMoment == null },
+        "your birthplace".takeIf { lat == null || lon == null },
+        "the timezone there".takeIf { zone == null },
+    )
+    val canSave = missing.isEmpty()
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor   = Gold,
@@ -239,7 +255,7 @@ fun BirthDataDialog(
         shape            = RoundedCornerShape(8.dp),
         modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
         title = {
-            Text("✦  Your Sky  ✦", style = MaterialTheme.typography.titleMedium, color = Gold)
+            Text("Your birth chart", style = MaterialTheme.typography.titleMedium, color = Gold)
         },
         text = {
             Column(
@@ -248,7 +264,7 @@ fun BirthDataDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    "Your birth moment and place, used to weight each draw against your own chart.",
+                    "When and where you were born. Your own chart then weighs on every draw.",
                     color = DimIvory,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -256,53 +272,59 @@ fun BirthDataDialog(
                 Spacer(Modifier.height(14.dp))
 
                 // ── Birth date & time ─────────────────────────────────
-                Text("Birth date & time", color = Ivory, style = MaterialTheme.typography.labelMedium)
+                Text("Birth date and time", color = Ivory, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(
                     onClick = ::showDateTimePicker,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(4.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp, if (birthDateTime != null) Gold else DimIvory.copy(alpha = 0.4f),
+                    border = BorderStroke(
+                        1.dp, if (birthMoment != null) Gold else DimIvory.copy(alpha = 0.4f),
                     ),
                 ) {
                     Text(
-                        text = birthDateTime?.let {
-                            "${it.format(BIRTH_DATE_TIME_FMT)}  ${selectedZone.birthOffsetLabel()}"
-                        } ?: "Select birth date & time",
-                        color = if (birthDateTime != null) Gold else DimIvory,
+                        text = when {
+                            birthMoment == null -> if (timeUnknown) "Select birth date" else "Select birth date and time"
+                            timeUnknown         -> birthMoment.format(BIRTH_DATE_FMT)
+                            else                -> birthMoment.format(BIRTH_DATE_TIME_FMT)
+                        },
+                        color = if (birthMoment != null) Gold else Ivory,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-
-                Spacer(Modifier.height(6.dp))
-
-                // ── Birth timezone ────────────────────────────────────
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showZonePicker = true }
-                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                        .toggleable(value = timeUnknown, role = Role.Checkbox) { timeUnknown = it }
+                        .heightIn(min = 48.dp),
                 ) {
-                    Text("Birth timezone", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "${selectedZone.birthFriendlyLabel()}  (${selectedZone.birthOffsetLabel()})",
-                            color = Gold.copy(alpha = 0.8f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text("  ›", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-                    }
+                    Checkbox(
+                        checked = timeUnknown,
+                        onCheckedChange = null,
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = Gold, uncheckedColor = DimIvory, checkmarkColor = MidnightVelvet,
+                        ),
+                    )
+                    Text(
+                        "I don't know the time",
+                        color = Ivory,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 10.dp),
+                    )
+                }
+                if (timeUnknown) {
+                    Text(
+                        "That's fine. Your chart will leave out the Moon, which moves too fast to place without a time.",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
 
                 HorizontalDivider(color = DimIvory.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 8.dp))
 
                 // ── Birth place ───────────────────────────────────────
-                Text("Birth place", color = Ivory, style = MaterialTheme.typography.labelMedium)
+                Text("Birthplace", color = Ivory, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(6.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -312,7 +334,7 @@ fun BirthDataDialog(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it; searchError = "" },
-                        label = { Text("City or place name") },
+                        label = { Text("City or town") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
@@ -370,16 +392,16 @@ fun BirthDataDialog(
                                     latText = address.latitude.toString()
                                     lonText = address.longitude.toString()
                                     label = name
+                                    countryCode = address.countryCode
+                                    settleZone(zonesOfCountry(address.countryCode), birthMoment)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                         ) {
                             Text(if (isSelected) "✦  " else "    ", color = Gold, style = MaterialTheme.typography.bodySmall)
                             Text(
                                 text = name,
-                                color = if (isSelected) Gold else DimIvory,
+                                color = if (isSelected) Gold else Ivory,
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -414,19 +436,55 @@ fun BirthDataDialog(
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
-                    label = { Text("Place label (for your reference)") },
+                    label = { Text("Name for this place") },
                     singleLine = true,
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                Spacer(Modifier.height(8.dp))
+
+                // ── Birth timezone ────────────────────────────────────
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { showZonePicker = true }
+                        .heightIn(min = 48.dp)
+                        .padding(vertical = 8.dp, horizontal = 2.dp),
+                ) {
+                    Text("Timezone there", color = Ivory, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = (zone?.let { "${it.friendlyLabel()} (${it.offsetLabel(birthMoment)})" } ?: "Choose") + "  ›",
+                        color = Gold,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (zone == null && countryZones.size > 1) {
+                    Text(
+                        "That country has more than one timezone. Choose the one for your birthplace.",
+                        color = DimIvory,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+
+                if (missing.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Still needed: ${missing.joinToString(", ")}.",
+                        color = Gold,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "🔒  Private and on-device. Your birth data is stored only on this phone and is never uploaded or shared.",
+                    "Your birth details stay on this phone. They are never uploaded or shared.",
                     color = DimIvory,
                     style = MaterialTheme.typography.labelSmall,
-                    fontStyle = FontStyle.Italic,
-                    lineHeight = 15.sp,
                 )
 
                 if (initial != null) {
@@ -436,8 +494,8 @@ fun BirthDataDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            "✕  Forget my birth data",
-                            color = ReversedRed,
+                            "Delete my birth details",
+                            color = ReversedText,
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -448,20 +506,22 @@ fun BirthDataDialog(
             TextButton(
                 enabled = canSave,
                 onClick = {
-                    val dt = birthDateTime ?: return@TextButton
+                    val dt = birthMoment ?: return@TextButton
+                    val z = zone ?: return@TextButton
                     val la = lat ?: return@TextButton
                     val lo = lon ?: return@TextButton
                     val resolvedLabel = label.trim().ifBlank {
                         // Fall back to the coordinates so a saved entry always reads back.
-                        "%.3f, %.3f".format(la, lo)
+                        "%.3f, %.3f".format(Locale.ROOT, la, lo)
                     }
                     onSave(
                         BirthData(
                             latitude       = la,
                             longitude      = lo,
-                            birthUtcMillis = dt.atZone(selectedZone).toInstant().toEpochMilli(),
-                            zoneId         = selectedZone.id,
+                            birthUtcMillis = dt.atZone(z).toInstant().toEpochMilli(),
+                            zoneId         = z.id,
                             label          = resolvedLabel,
+                            timeUnknown    = timeUnknown,
                         )
                     )
                     onDismiss()
@@ -476,65 +536,6 @@ fun BirthDataDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-    )
-}
-
-@Composable
-private fun BirthZonePickerDialog(
-    currentZone: ZoneId,
-    onSelect: (ZoneId) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor   = IndigoSurface,
-        shape            = RoundedCornerShape(8.dp),
-        modifier         = Modifier.border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
-        title = {
-            Text("Birth Timezone", style = MaterialTheme.typography.titleMedium, color = Gold)
-        },
-        text = {
-            LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                items(BIRTH_ZONES) { (zoneIdStr, friendly) ->
-                    val zoneId = ZoneId.of(zoneIdStr)
-                    val isSelected = zoneId == currentZone
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(zoneId); onDismiss() }
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                    ) {
-                        Text(
-                            text = if (isSelected) "✦  " else "     ",
-                            color = Gold,
-                            fontSize = 10.sp,
-                        )
-                        Column {
-                            Text(
-                                text = friendly,
-                                color = if (isSelected) Gold else Ivory,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            )
-                            Text(
-                                text = zoneId.birthOffsetLabel(),
-                                color = DimIvory,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                    if (zoneIdStr != BIRTH_ZONES.last().first) {
-                        HorizontalDivider(color = DimIvory.copy(alpha = 0.08f))
-                    }
-                }
-            }
-        },
-        confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = DimIvory, style = MaterialTheme.typography.bodySmall)
             }

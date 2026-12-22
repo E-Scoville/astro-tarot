@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrotarot.ui.ReadingUiState
+import com.astrotarot.ui.artNouveauBackground
 
 @Composable
 fun LoadingScreen(
@@ -31,8 +32,8 @@ fun LoadingScreen(
     modifier: Modifier = Modifier,
 ) {
     val message = when (state) {
-        is ReadingUiState.FetchingLocation -> "Locating you on Earth…"
-        is ReadingUiState.Calculating      -> "Consulting the stars…"
+        is ReadingUiState.FetchingLocation -> "Finding where you are…"
+        is ReadingUiState.Calculating      -> "Reading the sky…"
         else                               -> "Working…"
     }
 
@@ -47,7 +48,8 @@ fun LoadingScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .artNouveauBackground(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -69,10 +71,9 @@ fun LoadingScreen(
         // quitting the app to get out of this screen.
         TextButton(onClick = onCancel) {
             Text(
-                text = "CANCEL",
+                text = "Cancel",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                letterSpacing = 2.sp,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }
