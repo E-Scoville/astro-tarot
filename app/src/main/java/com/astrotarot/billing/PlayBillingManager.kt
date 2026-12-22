@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * Real Google Play Billing Library 7.x implementation of [BillingManager].
+ * Real Google Play Billing Library 9.x implementation of [BillingManager].
  *
  * Sells exactly one thing — the one-time (non-consumable, `INAPP`) "Full Sky"
  * unlock, [BillingManager.FULL_SKY_PRODUCT_ID] — per docs/monetization.md.
@@ -90,6 +90,7 @@ class PlayBillingManager(context: Context) : BillingManager {
         BillingClient.newBuilder(appContext)
             .setListener(purchasesUpdatedListener)
             .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+            .enableAutoServiceReconnection()
             .build()
 
     override fun startConnection() {
@@ -163,10 +164,10 @@ class PlayBillingManager(context: Context) : BillingManager {
             )
             .build()
         return suspendCancellableCoroutine { cont ->
-            client.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+            client.queryProductDetailsAsync(params) { billingResult, queryResult ->
                 if (!cont.isActive) return@queryProductDetailsAsync
                 if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                    cont.resume(Result.success(productDetailsList.firstOrNull()), null)
+                    cont.resume(Result.success(queryResult.productDetailsList.firstOrNull()), null)
                 } else {
                     cont.resume(
                         Result.failure(

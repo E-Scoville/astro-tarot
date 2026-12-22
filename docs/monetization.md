@@ -1,6 +1,6 @@
 # Monetization plan — Astro Tarot
 
-Status: wired up and live. Play Billing 7.1.1 is a real dependency, the
+Status: wired up and live. Play Billing 9.1.0 is a real dependency, the
 real `PlayBillingManager` implementation is written, and `MainActivity`
 constructs and drives it (connection lifecycle, purchase flow, restore).
 The pieces:
@@ -13,7 +13,7 @@ The pieces:
   the rollback path (see its doc comment) if the real integration ever
   needs to be pulled.
 - `app/src/main/java/com/astrotarot/billing/PlayBillingManager.kt` — the
-  real implementation, backed by `com.android.billingclient:billing-ktx`.
+  real implementation, backed by `com.android.billingclient:billing`.
 - `app/src/main/java/com/astrotarot/MainActivity.kt` — the composition
   root: constructs `PlayBillingManager(applicationContext)`, drives its
   `startConnection()`/`endConnection()` lifecycle, and wires the spread
@@ -193,7 +193,7 @@ manipulative monetization is common and does real harm:
 All of the following is **done**:
 
 1. ~~Add the dependency.~~ **Done.** `app/build.gradle.kts` depends on Play
-   Billing 7.1.1 (`com.android.billingclient:billing-ktx`), via the version
+   Billing 9.1.0 (`com.android.billingclient:billing`), via the version
    catalog entry in `gradle/libs.versions.toml`.
 2. ~~Write `PlayBillingManager`.~~ **Done.**
    `app/src/main/java/com/astrotarot/billing/PlayBillingManager.kt` is the

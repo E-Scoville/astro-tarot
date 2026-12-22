@@ -40,6 +40,15 @@ val releaseKeystoreFile = releaseStoreFilePath?.let { rootProject.file(it) }
 val hasReleaseSigning = releaseKeystoreFile?.exists() == true &&
     releaseStorePassword != null && releaseKeyAlias != null && releaseKeyPassword != null
 
+// Google Play rejects an unsigned upload, so say so rather than failing silently
+// when a keystore.properties file is there but can't be used.
+if (!hasReleaseSigning && rootProject.file("keystore.properties").exists()) {
+    logger.warn(
+        "WARNING: keystore.properties was found, but a value is missing or its storeFile " +
+            "does not exist. Release builds will be UNSIGNED and Google Play will reject them."
+    )
+}
+
 android {
     namespace = "com.astrotarot"
     compileSdk {
@@ -110,7 +119,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.play.services.location)
-    implementation(libs.play.billing.ktx)
+    implementation(libs.play.billing)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(project(":engine"))
     testImplementation(libs.junit)
