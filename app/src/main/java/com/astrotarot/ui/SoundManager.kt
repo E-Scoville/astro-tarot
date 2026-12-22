@@ -137,12 +137,12 @@ class SoundManager(context: Context) {
         // or the release resource shrinker will strip them (as with the cards).
         private const val FLIP_RES_NAME = "sfx_flip"
         private const val REVEAL_RES_NAME = "sfx_reveal"
-        // Twelve Houses overlaps up to 10 ringing chimes and 4 flips. With fewer
-        // streams than that, SoundPool cuts chimes off mid-ring.
+        // Chimes ring for about 2 s, so quick reveals overlap. With too few streams
+        // SoundPool cuts them off mid-ring.
         private const val MAX_SFX_STREAMS = 16
-        // Three-card spreads reveal every 500 ms and larger ones every 200 ms, so
-        // only the larger ones count as a run and get tapered.
-        private const val REVEAL_RUN_GAP_MS = 400L
+        // RevealScreen turns cards 450 ms apart within a row of a large spread and
+        // over a second apart otherwise, so only those rows count as a run.
+        private const val REVEAL_RUN_GAP_MS = 600L
         private const val REVEAL_MAX_GAIN = 0.65f
         private const val REVEAL_MIN_GAIN = 0.26f
     }

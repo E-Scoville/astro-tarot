@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -202,8 +201,9 @@ fun SettingsScreen(
         }
 
         if (sound != null) Group("Sound") {
-            var on by remember { mutableStateOf(!sound.muted) }
-            SwitchRowOnPaper("Music and card sounds", on, { on = it; sound.muted = !it })
+            SwitchRowOnPaper("Music", sound.musicOn, { sound.musicOn = it })
+            PaperRule()
+            SwitchRowOnPaper("Card sounds", sound.cardSoundsOn, { sound.cardSoundsOn = it })
         }
 
         Group("Full Sky") {
