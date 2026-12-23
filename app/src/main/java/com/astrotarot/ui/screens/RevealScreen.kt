@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -138,17 +139,23 @@ private fun Reveal(state: ReadingUiState.Success, onDone: () -> Unit, modifier: 
         // Three cards can take their time. Seven or twelve go quicker, or it would drag.
         val brisk = count > 3
         delay(500)
+        // Slower or faster when the phone's animation speed has been changed.
+        val pace = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
         for (i in current until count) {
             current = i
             thread.snapTo(0f)
-            if (state.reading[i].namedPlanet != null) {
-                thread.animateTo(1f, tween(if (brisk) 350 else 750, easing = FastOutSlowInEasing))
+            val planet = state.reading[i].namedPlanet
+            val threadMs = if (planet == null) 0 else if (brisk) 350 else 750
+            launch { sound?.playVoice(i, count, planet, state.reading[i].reversed, (threadMs * pace).toLong()) }
+            if (planet != null) {
+                sound?.playThread(i, brisk)
+                thread.animateTo(1f, tween(threadMs, easing = FastOutSlowInEasing))
             }
-            sound?.playFlip()
+            sound?.playFlip(i)
             turned = i + 1
             launch {
                 delay(FLIP_MS / 2L)   // the face comes round halfway through the turn
-                sound?.playReveal()
+                sound?.playReveal(i, count)
             }
             val rowEnds = i % 3 == 2 || i == count - 1
             delay(if (!brisk) FLIP_MS + 1100L else if (rowEnds) FLIP_MS + 300L else 450L)

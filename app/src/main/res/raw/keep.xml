@@ -4,8 +4,7 @@
   the release resource shrinker (optimization { enable = true }) cannot see, so
   it would strip them without these keep rules:
     - drawable/card_* : the 78 tarot card images (ReadingScreen.kt).
-    - raw/ambient_bed, raw/sfx_* : the ambient bed + optional bundled SFX one-shots
-      loaded by name in SoundManager.kt.
+    - every sound in raw/ : loaded by name in SoundManager.kt (see SoundSet.kt).
 -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/card_*,@raw/ambient_bed,@raw/sfx_flip,@raw/sfx_reveal" />
+    tools:keep="@drawable/card_*,@raw/ambient_bed,@raw/sfx_*,@raw/bronze_*,@raw/glass_*,@raw/musicbox_*,@raw/card_paper_*,@raw/gold_thread*" />

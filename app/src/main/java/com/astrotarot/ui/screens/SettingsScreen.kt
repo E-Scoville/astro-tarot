@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +53,7 @@ import com.astrotarot.data.BirthData
 import com.astrotarot.data.ReminderTime
 import com.astrotarot.ui.BirthDataDialog
 import com.astrotarot.ui.LocalSoundManager
+import com.astrotarot.ui.SoundSet
 import com.astrotarot.ui.art.ArtPage
 import com.astrotarot.ui.art.LilyFoot
 import com.astrotarot.ui.art.PageTitle
@@ -206,6 +209,15 @@ fun SettingsScreen(
             SwitchRowOnPaper("Card sounds", sound.cardSoundsOn, { sound.cardSoundsOn = it })
         }
 
+        if (sound != null) Group("Sound set") {
+            Column(Modifier.selectableGroup()) {
+                SoundSet.entries.forEachIndexed { i, set ->
+                    if (i > 0) PaperRule()
+                    ChoiceRow(set.title, set.note, set == sound.soundSet, { sound.soundSet = set })
+                }
+            }
+        }
+
         Group("Full Sky") {
             LinkRow(if (fullSkyUnlocked) "Unlocked on this phone" else "What is included", "See", onShowFullSky)
             if (!fullSkyUnlocked) {
@@ -307,6 +319,26 @@ private fun SwitchRowOnPaper(
     ) {
         RowWords(label, note, Modifier.weight(1f))
         ArtSwitch(checked)
+    }
+}
+
+/** One of several, of which only one can be chosen. */
+@Composable
+private fun ChoiceRow(label: String, note: String, chosen: Boolean, onChoose: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = chosen, role = Role.RadioButton, onClick = onChoose)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    ) {
+        RowWords(label, note, Modifier.weight(1f))
+        Canvas(Modifier.size(26.dp)) {
+            drawCircle(Ink, size.width / 2 - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+            if (chosen) drawCircle(Brick, size.width / 2 - 6.dp.toPx())
+        }
     }
 }
 

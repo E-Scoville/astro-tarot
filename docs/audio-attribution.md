@@ -1,5 +1,15 @@
 # Audio assets — provenance & licensing
 
+The reader picks a sound set in Settings. **Bronze temple** (the default), **Glass and
+harp** and **Music box** are calculated by `tools/make_sounds.py`, with no recordings in
+them, so they carry no licence and need no credit. Their files are `bronze_*`, `glass_*`,
+`musicbox_*`, `card_paper_*` and `gold_thread*`. Run this to make them again:
+
+    python3 tools/make_sounds.py app/src/main/res/raw
+
+The rest of this page is about **Simple chime**, the app's first set, which uses the
+three downloaded files below.
+
 Bundled audio in `app/src/main/res/raw/`. Retrieved 2026-09-11.
 
 > **Action for the owner:** confirm each license on its source page before a
@@ -47,6 +57,11 @@ The two effects were recorded very quietly, so their files were raised and the
 bed was turned down slightly. Change `AMBIENT_VOL`, `FLIP_GAIN` and
 `REVEAL_MAX_GAIN` together, or the balance shifts.
 
+The calculated sets share one balance, set by `LOOP_VOL` and `VOICE_GAIN`. By the same
+measure, their voices sit about 11 dB above the music, reversed ones about 8 dB, and the
+paper about level with it. The music also dips by 4 dB during a draw and 13 dB while
+someone reads.
+
 ## Not bundled (downloaded, held in reserve)
 
 - `freesound_community-chime-sound-7143.mp3` — a second, softer chime. Not
@@ -55,7 +70,6 @@ bed was turned down slightly. Change `AMBIENT_VOL`, `FLIP_GAIN` and
 
 ## How the fallback works
 
-`SoundManager` loads each SFX by resource name via `getIdentifier`; if a
-`res/raw` file is absent it falls back to runtime synthesis. All three runtime
-names (`ambient_bed`, `sfx_flip`, `sfx_reveal`) are listed in
+`SoundManager` loads every sound by resource name via `getIdentifier`. If `sfx_flip` or
+`sfx_reveal` is absent, it falls back to runtime synthesis. All the names are listed in
 `res/raw/keep.xml` so the release resource shrinker doesn't strip them.

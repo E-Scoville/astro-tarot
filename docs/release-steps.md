@@ -64,7 +64,10 @@ Every upload needs a higher `versionCode` in `app/build.gradle.kts` than the las
 Shrinking can break things that work in Android Studio, so check this version:
 
 - [ ] All card images appear, including in Twelve Houses.
-- [ ] Music plays and loops without a click at the two-minute mark.
+- [ ] Bronze temple is the sound set at first, and each planet's voice lands with its thread.
+- [ ] The background music plays on for two minutes with no click or gap.
+- [ ] In a Twelve Houses draw, the bowls overlap without turning to mud.
+- [ ] Settings > Sound set: each choice plays a few notes, and is still chosen after reopening the app.
 - [ ] Music stops when you leave the app, and stays off if a podcast was playing.
 - [ ] A saved reading is still there after closing and reopening the app.
 - [ ] The daily reminder arrives and opens the app.

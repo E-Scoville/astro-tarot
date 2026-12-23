@@ -9,14 +9,21 @@ import android.media.SoundPool
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
+import com.astrotarot.engine.data.LocalEphemerisCalculator
+import com.astrotarot.engine.domain.model.CelestialBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
@@ -27,7 +34,8 @@ val LocalSoundManager = compositionLocalOf<SoundManager?> { null }
 class SoundManager(context: Context) {
 
     private val appContext = context.applicationContext
-    private val scope      = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Everything here runs on the main thread, except the loading of files.
+    private val scope      = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // ── SoundPool for short SFX ───────────────────────────────────────────────
 
@@ -41,11 +49,12 @@ class SoundManager(context: Context) {
         )
         .build()
 
-    // Assigned on the IO thread once loaded, read from the UI thread.
-    @Volatile private var flipId   = 0
-    @Volatile private var revealId = 0
-    // Written from the SoundPool load-complete callback thread, read from the UI
-    // thread in playFlip()/playReveal() — needs a thread-safe backing structure.
+    // What is loaded, by file name. Only the chosen set is kept, since the voices take up
+    // far more room in memory than they do in the app. Main thread only.
+    private val samples = mutableMapOf<String, Int>()
+    private val loading = Mutex()
+    // Written from the SoundPool load-complete callback thread, read from the UI thread —
+    // needs a thread-safe backing structure.
     private val ready    = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
     // Length of the current run of closely spaced reveal chimes, used to taper gain
@@ -54,15 +63,23 @@ class SoundManager(context: Context) {
     private var revealRunLength = 0
     private var lastRevealMs = 0L
 
-    // ── MediaPlayer for ambient bed ───────────────────────────────────────────
+    // ── MediaPlayers for the background ───────────────────────────────────────
     //
-    // The old procedural "crystal bowl" synth drone (generateDronePcm, below) sounded
-    // harsh and is retired in favor of a bundled open-license audio file played on
-    // loop, if one has been added to res/raw. Looked up by resource name via
-    // getIdentifier so this compiles and safely no-ops before any file exists —
-    // see docs/sound-plan.md for source candidates and file placement instructions.
+    // The simple set has one loop of music. The others have two loops of unlike length,
+    // so the pair takes 48 minutes to repeat, and the brighter one rises as the Moon fills.
 
-    private var ambientPlayer: MediaPlayer? = null
+    private class Loop(val player: MediaPlayer, val level: Float, val followsMoon: Boolean)
+
+    private var loops = emptyList<Loop>()
+    private var loopsFor: SoundSet? = null
+    private var moon = 0.5f
+
+    /** What the reader is doing, which decides how far the music leans back. */
+    enum class Scene(internal val music: Float) { BROWSING(1f), DRAWING(0.63f), READING(0.22f) }
+
+    private var scene = Scene.BROWSING
+    private var lean = 1f
+    private var leaning: Job? = null
 
     // Everything below is touched only from the main thread.
 
@@ -112,6 +129,18 @@ class SoundManager(context: Context) {
             prefs.edit { putBoolean(KEY_CARD_SOUNDS_ON, value) }
         }
 
+    private val soundSetState = mutableStateOf(SoundSet.byKey(prefs.getString(KEY_SOUND_SET, null)))
+
+    /** Which sounds the app uses. Choosing one plays a few notes of it. */
+    var soundSet: SoundSet
+        get() = soundSetState.value
+        set(value) {
+            if (value == soundSetState.value) return
+            soundSetState.value = value
+            prefs.edit { putString(KEY_SOUND_SET, value.key) }
+            scope.launch { load(value, preview = true) }
+        }
+
     /** One switch over both settings: true when everything is off. */
     var muted: Boolean
         get() = !musicOn && !cardSoundsOn
@@ -124,6 +153,7 @@ class SoundManager(context: Context) {
         private const val PREFS_NAME = "astrotarot_sound"
         private const val KEY_MUSIC_ON = "music_on"
         private const val KEY_CARD_SOUNDS_ON = "card_sounds_on"
+        private const val KEY_SOUND_SET = "sound_set"
 
         // Levels are balanced against each other: a chime lands about 6 dB above the
         // bed and a card flip about 3 dB below it. See docs/audio-attribution.md
@@ -131,15 +161,21 @@ class SoundManager(context: Context) {
         private const val AMBIENT_VOL = 0.25f
         private const val FLIP_GAIN = 0.60f
         private const val AMBIENT_RES_NAME = "ambient_bed"
-        // Optional bundled one-shots in res/raw. When present they replace the
-        // synthesized flip/reveal below; when absent, synthesis is used. Loaded
-        // by name via getIdentifier, so they must be listed in res/raw/keep.xml
-        // or the release resource shrinker will strip them (as with the cards).
+        // The simple set's one-shots. When the files are absent, synthesis is used. All
+        // sounds are loaded by name via getIdentifier, so they must be listed in
+        // res/raw/keep.xml or the release resource shrinker will strip them (as with
+        // the cards).
         private const val FLIP_RES_NAME = "sfx_flip"
         private const val REVEAL_RES_NAME = "sfx_reveal"
-        // Chimes ring for about 2 s, so quick reveals overlap. With too few streams
+        // The files of the other sets, which all share the same levels.
+        private const val LOOP_VOL = 0.30f
+        private const val VOICE_GAIN = 0.42f
+        private const val PAPERS = 4
+        private const val THREAD = "gold_thread"
+        private const val QUICK_THREAD = "gold_thread_quick"
+        // Bowls ring for up to 7 s, so quick reveals overlap. With too few streams
         // SoundPool cuts them off mid-ring.
-        private const val MAX_SFX_STREAMS = 16
+        private const val MAX_SFX_STREAMS = 24
         // RevealScreen turns cards 450 ms apart within a row of a large spread and
         // over a second apart otherwise, so only those rows count as a run.
         private const val REVEAL_RUN_GAP_MS = 600L
@@ -153,44 +189,138 @@ class SoundManager(context: Context) {
         pool.setOnLoadCompleteListener { _, id, status ->
             if (status == 0) ready.add(id)
         }
-        scope.launch {
-            // Prefer a bundled one-shot from res/raw; fall back to runtime synthesis
-            // when no such file has been added. Same graceful pattern as the ambient bed.
-            flipId   = loadSfx(FLIP_RES_NAME,   "snd_flip.wav")   { generateFlipPcm() }
-            revealId = loadSfx(REVEAL_RES_NAME, "snd_reveal.wav") { generateRevealPcm() }
-
-            // Old synth-drone WAV generation is left disabled internally (see
-            // generateDronePcm below) — no longer written or loaded. Ambient bed is
-            // now a bundled res/raw file, set up on the main thread since MediaPlayer
-            // resource loading needs a Context and is cheap (no PCM synthesis).
-            withContext(Dispatchers.Main) { startAmbientPlayerIfPresent() }
-        }
+        scope.launch { load(soundSet) }
     }
 
+    private fun closeFile(set: SoundSet) = "${set.key}_close"
+
+    private fun filesOf(set: SoundSet): List<String> =
+        if (set.music == null) listOf(FLIP_RES_NAME, REVEAL_RES_NAME)
+        else (CelestialBody.entries + null).flatMap { listOf(set.voiceFile(it, false), set.voiceFile(it, true)) } +
+            (1..PAPERS).map { "card_paper_$it" } + THREAD + QUICK_THREAD + closeFile(set)
+
+    /** Swaps in [set], one at a time. A choice already overtaken by a newer one is dropped. */
+    private suspend fun load(set: SoundSet, preview: Boolean = false) {
+        loading.withLock {
+            if (set != soundSet) return
+            val wanted = filesOf(set)
+            for (name in samples.keys - wanted.toSet()) samples.remove(name)?.let { ready.remove(it); pool.unload(it) }
+            val missing = wanted - samples.keys
+            samples += withContext(Dispatchers.IO) { missing.associateWith(::loadSfx) }
+            moon = withContext(Dispatchers.Default) { moonNow() }
+            if (loopsFor != set) startLoops(set)
+        }
+        if (preview) preview(set)
+    }
+
+    private suspend fun preview(set: SoundSet) {
+        val id = samples[if (set.music == null) REVEAL_RES_NAME else closeFile(set)] ?: return
+        repeat(40) { if (id !in ready) delay(50) }
+        if (set == soundSet) play(id, if (set.music == null) REVEAL_MAX_GAIN else VOICE_GAIN)
+    }
+
+    private fun moonNow(): Float =
+        moonLight(moonAge(LocalEphemerisCalculator.calculate(0.0, 0.0, System.currentTimeMillis()).positions))
+
     /**
-     * Loads a short SFX into the pool: a bundled `res/raw/<resName>` file if one
-     * exists, otherwise a WAV synthesized from [synth] and cached at [cacheName].
-     * Returns the SoundPool sound id.
+     * Loads a short sound from `res/raw`. If the simple set's files are absent, they are
+     * synthesized and cached instead. Returns the SoundPool sound id, or 0.
      */
-    private fun loadSfx(resName: String, cacheName: String, synth: () -> ShortArray): Int {
-        val resId = appContext.resources.getIdentifier(resName, "raw", appContext.packageName)
+    private fun loadSfx(name: String): Int {
+        val resId = appContext.resources.getIdentifier(name, "raw", appContext.packageName)
         if (resId != 0) return pool.load(appContext, resId, 1)
-        val file = File(appContext.cacheDir, cacheName)
-        writeWav(file, synth())
+        val synth = when (name) {
+            FLIP_RES_NAME   -> generateFlipPcm()
+            REVEAL_RES_NAME -> generateRevealPcm()
+            else            -> return 0
+        }
+        val file = File(appContext.cacheDir, "$name.wav")
+        writeWav(file, synth)
         return pool.load(file.absolutePath, 1)
     }
 
     // ── Public playback API ───────────────────────────────────────────────────
 
-    fun playFlip() {
-        if (!cardSoundsOn || !inForeground || flipId !in ready) return
-        pool.play(flipId, FLIP_GAIN, FLIP_GAIN, 1, 0, 1.0f)
+    /** Plays a loaded sound, from -1 (left) to 1 (right). Returns its stream, or 0. */
+    private fun play(id: Int?, gain: Float, pan: Float = 0f, rate: Float = 1f): Int {
+        if (!cardSoundsOn || !inForeground || id == null || id !in ready) return 0
+        return pool.play(id, gain * leftShare(pan), gain * rightShare(pan), 1, 0, rate)
     }
 
-    fun playReveal() {
-        if (!cardSoundsOn || !inForeground || revealId !in ready) return
-        val gain = taperedRevealGain()
-        pool.play(revealId, gain, gain, 1, 0, 1.0f)
+    // Equally loud wherever it is placed; in the middle, both are 1.
+    private fun leftShare(pan: Float) = sqrt(2f) * cos((pan + 1) * PI.toFloat() / 4)
+    private fun rightShare(pan: Float) = sqrt(2f) * sin((pan + 1) * PI.toFloat() / 4)
+
+    /** Where a card lies in its row of three. */
+    private fun panOf(card: Int) = (card % 3 - 1) * 0.38f
+
+    /** The gold thread sets out from its planet. */
+    fun playThread(card: Int, brisk: Boolean) {
+        play(samples[if (brisk) QUICK_THREAD else THREAD], VOICE_GAIN, panOf(card))
+    }
+
+    /** The card starts to turn over. */
+    fun playFlip(card: Int) {
+        if (soundSet.music == null) play(samples[FLIP_RES_NAME], FLIP_GAIN)
+        else play(samples["card_paper_${card % PAPERS + 1}"], VOICE_GAIN, panOf(card))
+    }
+
+    /**
+     * The voice of the [planet] that brought card number [card] of [count]. Call it as the
+     * thread sets out: it waits until the thread lands, [landsInMs] from now, and a
+     * reversed card begins its indrawn breath a little before that.
+     */
+    suspend fun playVoice(card: Int, count: Int, planet: CelestialBody?, reversed: Boolean, landsInMs: Long) {
+        val set = soundSet
+        val music = set.music ?: return
+        val rate = music.rate(planet, music.tune(count)[card])
+        val lead = if (reversed) (REVERSED_LEAD_MS / rate).toLong() else 0L
+        delay((landsInMs - lead).coerceAtLeast(0))
+        val stream = play(samples[set.voiceFile(planet, reversed)], VOICE_GAIN, panOf(card), rate)
+        // On a big spread each card gives way to the ones after it, or they pile up.
+        if (stream != 0 && count > 3 && card < count - 1) scope.launch { letGo(stream, panOf(card)) }
+    }
+
+    private suspend fun letGo(stream: Int, pan: Float) {
+        delay(1500)
+        for (step in 29 downTo 0) {
+            val gain = VOICE_GAIN * step / 30 * step / 30
+            pool.setVolume(stream, gain * leftShare(pan), gain * rightShare(pan))
+            delay(80)
+        }
+        pool.stop(stream)
+    }
+
+    /** The card's face has come round. The last one brings the draw to a close. */
+    fun playReveal(card: Int, count: Int) {
+        val set = soundSet
+        if (set.music == null) play(samples[REVEAL_RES_NAME], taperedRevealGain())
+        else if (card == count - 1) play(samples[closeFile(set)], VOICE_GAIN)
+    }
+
+    /** Lets the music lean back for a draw, and further back while someone reads. */
+    fun enter(scene: Scene) {
+        if (scene == this.scene) return
+        this.scene = scene
+        leaning?.cancel()
+        leaning = scope.launch {
+            val from = lean
+            val steps = if (scene == Scene.READING) 80 else 25
+            for (step in 1..steps) {
+                lean = from + (scene.music - from) * step / steps
+                setLoopVolumes()
+                delay(50)
+            }
+        }
+    }
+
+    private fun setLoopVolumes() {
+        // The simple set plays on at one level, as it always has.
+        val scale = if (loopsFor?.music == null) 1f else lean
+        for (loop in loops) {
+            val volume = loop.level * scale * if (loop.followsMoon) moon else 1f
+            loop.player.setVolume(volume, volume)
+        }
     }
 
     /** Call from onPause. */
@@ -208,15 +338,15 @@ class SoundManager(context: Context) {
 
     /** Starts or pauses the bed to match the current state. Safe to call at any time. */
     private fun updateAmbient() {
-        val player = ambientPlayer ?: return
+        if (loops.isEmpty()) return
         if (inForeground && musicOn && !yieldToOtherAudio) {
             if (!hasFocus) {
                 hasFocus = audioManager.requestAudioFocus(focusRequest) ==
                     AudioManager.AUDIOFOCUS_REQUEST_GRANTED
             }
-            if (hasFocus && !player.isPlaying) player.start()
+            if (hasFocus) loops.forEach { if (!it.player.isPlaying) it.player.start() }
         } else {
-            if (player.isPlaying) player.pause()
+            loops.forEach { if (it.player.isPlaying) it.player.pause() }
             if (hasFocus) {
                 audioManager.abandonAudioFocusRequest(focusRequest)
                 hasFocus = false
@@ -238,7 +368,7 @@ class SoundManager(context: Context) {
             }
             // A call or a voice prompt. Focus is still ours, and GAIN follows.
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
-                ambientPlayer?.let { if (it.isPlaying) it.pause() }
+                loops.forEach { if (it.player.isPlaying) it.player.pause() }
             // ..._CAN_DUCK needs nothing: Android lowers the volume itself.
         }
     }
@@ -248,8 +378,7 @@ class SoundManager(context: Context) {
         pool.release()
         audioManager.abandonAudioFocusRequest(focusRequest)
         hasFocus = false
-        ambientPlayer?.release()
-        ambientPlayer = null
+        releaseLoops()
     }
 
     // ── Reveal chime stacking mitigation ──────────────────────────────────────
@@ -265,32 +394,40 @@ class SoundManager(context: Context) {
         return (REVEAL_MAX_GAIN - step * revealRunLength).coerceAtLeast(REVEAL_MIN_GAIN)
     }
 
-    // ── MediaPlayer setup — ambient bed from res/raw (bundled file, optional) ──
+    // ── MediaPlayer setup — the background, from res/raw ──────────────────────
 
-    private fun startAmbientPlayerIfPresent() {
-        val resId = appContext.resources.getIdentifier(
-            AMBIENT_RES_NAME, "raw", appContext.packageName
-        )
-        if (resId == 0) {
-            // No ambient_bed.* file has been added to res/raw yet — no-op by design.
-            // See docs/sound-plan.md for candidate sources and placement instructions.
-            return
-        }
-        try {
-            ambientPlayer = MediaPlayer.create(
+    private fun releaseLoops() {
+        loops.forEach { it.player.release() }
+        loops = emptyList()
+        loopsFor = null
+    }
+
+    private fun startLoops(set: SoundSet) {
+        releaseLoops()
+        loops = if (set.music == null) listOfNotNull(loop(AMBIENT_RES_NAME, AMBIENT_VOL, false))
+        else listOfNotNull(loop("${set.key}_base", LOOP_VOL, false), loop("${set.key}_light", LOOP_VOL, true))
+        loopsFor = set
+        setLoopVolumes()
+        updateAmbient()
+    }
+
+    private fun loop(name: String, level: Float, followsMoon: Boolean): Loop? {
+        val resId = appContext.resources.getIdentifier(name, "raw", appContext.packageName)
+        if (resId == 0) return null
+        return try {
+            MediaPlayer.create(
                 appContext, resId, ambientAttributes, audioManager.generateAudioSessionId()
-            )?.apply {
-                isLooping = true
-                setVolume(AMBIENT_VOL, AMBIENT_VOL)
-                setOnErrorListener { _, what, extra ->
-                    android.util.Log.e("SoundManager", "ambient MediaPlayer error what=$what extra=$extra")
+            )?.let { player ->
+                player.isLooping = true
+                player.setOnErrorListener { _, what, extra ->
+                    android.util.Log.e("SoundManager", "$name: MediaPlayer error what=$what extra=$extra")
                     false
                 }
+                Loop(player, level, followsMoon)
             }
-            updateAmbient()
         } catch (e: Exception) {
-            android.util.Log.e("SoundManager", "failed to start ambient bed player", e)
-            ambientPlayer = null
+            android.util.Log.e("SoundManager", "failed to start $name", e)
+            null
         }
     }
 

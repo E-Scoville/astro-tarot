@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +63,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrotarot.engine.domain.model.WeightedCard
+import com.astrotarot.ui.LocalSoundManager
 import com.astrotarot.ui.ReadingUiState
+import com.astrotarot.ui.SoundManager
 import com.astrotarot.ui.art.ArtPage
 import com.astrotarot.ui.art.CartoucheButton
 import com.astrotarot.ui.art.LilyFoot
@@ -126,6 +130,10 @@ fun ReadingScreen(
     val scroll = rememberScrollState()
 
     BackHandler(enabled = openCard >= 0) { openCard = -1 }
+
+    val sound = LocalSoundManager.current
+    LaunchedEffect(sound, revealed) { sound?.enter(if (revealed) SoundManager.Scene.READING else SoundManager.Scene.DRAWING) }
+    DisposableEffect(sound) { onDispose { sound?.enter(SoundManager.Scene.BROWSING) } }
 
     val page = if (!revealed) -2 else openCard
     Crossfade(page, animationSpec = tween(400), label = "reading") { shown ->

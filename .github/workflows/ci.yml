@@ -54,6 +54,7 @@ jobs:
           bundle=app/build/outputs/bundle/release/app-release.aab
           ls -l "$bundle"
           cards=$(unzip -l "$bundle" | grep -c 'res/drawable.*/card_.*\.webp')
-          sounds=$(unzip -l "$bundle" | grep -cE 'res/raw/(ambient_bed|sfx_flip|sfx_reveal)\.ogg')
-          echo "cards: $cards of 78, sounds: $sounds of 3"
-          test "$cards" -eq 78 && test "$sounds" -eq 3
+          sounds=$(unzip -l "$bundle" | grep -cE 'res/raw/.*\.ogg')
+          expected=$(ls app/src/main/res/raw/*.ogg | wc -l)
+          echo "cards: $cards of 78, sounds: $sounds of $expected"
+          test "$cards" -eq 78 && test "$sounds" -eq "$expected"
